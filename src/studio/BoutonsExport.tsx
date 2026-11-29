@@ -1,23 +1,32 @@
-// Boutons « Word » et « PDF » sous une réponse d'agent ou un contenu gardé.
-import { useState } from 'react';
+// Boutons « Word », « PDF » et « Excel » sous une réponse d'agent ou un contenu gardé.
+// « Excel » n'apparaît que si le contenu comporte au moins un tableau.
+import { useMemo, useState } from 'react';
 import { FileDown, Loader2 } from 'lucide-react';
-import { exporterPdf, exporterWord, type Source } from './exports';
+import { aTableaux, exporterExcel, exporterPdf, exporterWord, type Source } from './exports';
 import { cx } from './composants';
 
-export default function BoutonsExport({ source, className }: { source: Source; className?: string }) {
-  const [enCours, setEnCours] = useState<'' | 'word' | 'pdf'>('');
-  const [erreur, setErreur] = useState('');
+type Format = 'word' | 'pdf' | 'excel';
+const EXPORTS: Record<Format, { lancer: (s: Source) => Promise<void>; titre: string }> = {
+  word: { lancer: exporterWord, titre: 'Télécharger en Word (.docx), avec votre papier à en-tête' },
+  pdf: { lancer: exporterPdf, titre: 'Enregistrer en PDF, avec votre papier à en-tête' },
+  excel: { lancer: exporterExcel, titre: 'Télécharger les tableaux en Excel (.xlsx), une feuille par tableau' },
+};
 
-  const lancer = async (format: 'word' | 'pdf') => {
+export default function BoutonsExport({ source, className }: { source: Source; className?: string }) {
+  const [enCours, setEnCours] = useState<'' | Format>('');
+  const [erreur, setErreur] = useState('');
+  const tableaux = useMemo(() => aTableaux(source.contenu), [source.contenu]);
+
+  const lancer = async (format: Format) => {
     setEnCours(format); setErreur('');
-    try { await (format === 'word' ? exporterWord(source) : exporterPdf(source)); }
+    try { await EXPORTS[format].lancer(source); }
     catch (e) { setErreur(e instanceof Error ? e.message : 'Export impossible'); }
     finally { setEnCours(''); }
   };
 
-  const bouton = (format: 'word' | 'pdf', libelle: string) => (
+  const bouton = (format: Format, libelle: string) => (
     <button type="button" onClick={() => void lancer(format)} disabled={Boolean(enCours)}
-      title={format === 'word' ? 'Télécharger en Word (.docx), avec votre papier à en-tête' : 'Enregistrer en PDF, avec votre papier à en-tête'}
+      title={EXPORTS[format].titre}
       className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs hover:bg-neutral-100 hover:text-neutral-700 disabled:opacity-60">
       {enCours === format ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} {libelle}
     </button>
@@ -27,6 +36,7 @@ export default function BoutonsExport({ source, className }: { source: Source; c
     <span className={cx('inline-flex items-center gap-0.5', className)}>
       {bouton('word', 'Word')}
       {bouton('pdf', 'PDF')}
+      {tableaux && bouton('excel', 'Excel')}
       {erreur && <span className="text-xs text-red-600" role="alert">{erreur}</span>}
     </span>
   );

@@ -112,12 +112,59 @@ const segment = (t: string, max: number) => t.normalize('NFD').replace(/[̀-ͯ]/
  * Nom d'un document produit : Agent-Titre-Réf-vN (« Hugo-Posts-reseaux-sociaux-L-88e7c4db-v2.pdf »).
  * Sans livrable derrière (réponse, rapport), la date remplace la référence et la version.
  */
-export function nomFichier(n: Nommage | string, ext: 'docx' | 'pdf' | 'doc'): string {
+export function nomFichier(n: Nommage | string, ext: 'docx' | 'pdf' | 'doc' | 'xlsx'): string {
   const { titre, agent, id, version, date } = typeof n === 'string' ? { titre: n } as Nommage : n;
   const parties = [agent ? segment(agent, 20) : '', segment(titre, 60) || 'Document'];
   if (id) parties.push(`L-${id.replace(/-/g, '').slice(0, 8).toLowerCase()}`, `v${Math.max(1, version ?? 1)}`);
   else parties.push((date ?? new Date()).toISOString().slice(0, 10));
   return `${parties.filter(Boolean).join('-')}.${ext}`;
+}
+
+// ── Excel : chaque tableau de la réponse devient une feuille ────────────────
+
+/** Valeur d'une cellule : texte, nombre, ou nombre avec son format d'affichage (euros, pourcentage). */
+export type Cellule = string | number | { v: number; z: string };
+export type Feuille = { nom: string; lignes: Cellule[][] };
+
+/**
+ * Nombre écrit à la française (« 1 234,50 € », « 12 % », « -3,5 ») → vrai nombre, pour que
+ * les sommes et les tris fonctionnent dans Excel. Restent en texte : ce qui commence par
+ * un zéro (téléphone, code postal) et les longues suites de chiffres (SIRET, IBAN).
+ */
+export function celluleExcel(texte: string): Cellule {
+  const t = texte.replace(/[  ]/g, ' ').trim();
+  const m = /^(-?)\s?(\d{1,3}(?: \d{3})+|\d+)(?:[.,](\d+))?\s?(€|%)?$/.exec(t);
+  if (!m) return t;
+  const entier = m[2].replace(/ /g, '');
+  if ((entier.length > 1 && entier.startsWith('0')) || entier.length > 11) return t;
+  const v = Number(`${m[1]}${entier}${m[3] ? `.${m[3]}` : ''}`);
+  if (m[4] === '€') return { v, z: m[3] ? '#,##0.00 "€"' : '#,##0 "€"' };
+  if (m[4] === '%') {
+    const dec = m[3]?.length ?? 0;
+    return { v: Number((v / 100).toFixed(dec + 2)), z: dec ? `0.${'0'.repeat(dec)}%` : '0%' };
+  }
+  return v;
+}
+
+const texteDe = (segs: Segment[]) => segs.map((s) => s.texte).join('').trim();
+
+/** Tableaux d'une réponse Markdown : une feuille par tableau, nommée d'après le titre qui le précède. */
+export function feuillesExcel(contenu: string): Feuille[] {
+  const feuilles: Feuille[] = [];
+  const pris = new Set<string>();
+  let titre = '';
+  for (const b of analyserMarkdown(contenu)) {
+    if (b.type === 'titre') { titre = texteDe(b.segments); continue; }
+    if (b.type !== 'tableau') continue;
+    // Nom de feuille Excel : 31 caractères au plus, sans [ ] : * ? / \, unique dans le classeur.
+    const base = (titre || `Tableau ${feuilles.length + 1}`).replace(/[[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || `Tableau ${feuilles.length + 1}`;
+    let nom = base;
+    for (let k = 2; pris.has(nom.toLowerCase()); k++) nom = `${base.slice(0, 31 - ` (${k})`.length)} (${k})`;
+    pris.add(nom.toLowerCase());
+    titre = '';
+    feuilles.push({ nom, lignes: [b.tete.map(texteDe), ...b.rangs.map((r) => r.map((c) => celluleExcel(texteDe(c))))] });
+  }
+  return feuilles;
 }
 
 // ── PDF : document HTML imprimable (le navigateur produit le PDF) ──────────

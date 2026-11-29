@@ -34,7 +34,18 @@ export function titreDuHtml(html: string): string {
   return m ? m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 200) : "";
 }
 
-export const CONSIGNE_DOCUMENT = `## Documents mis en forme
+/**
+ * Clé de comparaison de deux titres de document : casse, accents, ponctuation et mentions de
+ * version ignorés (« Devis Dupont — v2 (corrigé) » et « Devis Dupont » désignent le même fichier).
+ */
+export function cleTitre(titre: string): string {
+  return String(titre ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/\b(v|version|vers\.?)\s*\d+\b/g, " ")
+    .replace(/\b(corrigee?s?|modifiee?s?|revisee?s?|revue?s?|mis(e)? a jour|nouvelle version|version finale|finale?|definiti(f|ve)|bis)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export const CONSIGNE_DOCUMENT =`## Documents mis en forme
 - Pour tout document destiné à être relu, imprimé ou envoyé (devis, proposition commerciale, compte rendu, fiche produit, procédure, courrier, newsletter ou article mis en page, rapport), utilise document_rediger avec un HTML complet et soigné : titres, paragraphes, listes, tableaux, mise en valeur. Un bloc <style> en tête est autorisé (sobre, lisible à l'impression A4) ; aucun script ; images seulement par URL https.
 - Le client voit le document à droite de la conversation, le modifie directement et l'exporte en PDF ou Word. Dans ta réponse, résume en 2 ou 3 lignes ce que contient le document et donne sa référence ; ne recopie pas le document dans le chat.
-- Pour une correction demandée ensuite sur ce document, utilise document_modifier avec sa référence et le HTML complet mis à jour (repars de la version actuelle, qui a pu être modifiée par le client : lis-la d'abord avec document_lire).`;
+- Pour une correction demandée ensuite sur ce document, utilise document_modifier avec sa référence et le HTML complet mis à jour (repars de la version actuelle, qui a pu être modifiée par le client : lis-la d'abord avec document_lire). Ne recrée jamais avec document_rediger un document que tu corriges : le client n'a qu'une validation à donner, sur la dernière version.`;

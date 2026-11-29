@@ -156,6 +156,10 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
   - la bibliothèque `docx@9.5.1` est chargée au premier clic depuis esm.sh, sans toucher au bundle ni au lockfile ;
   - le logo est converti en PNG (Word ne lit pas le WebP) ;
   - le PDF est produit par l'impression d'un cadre caché (« Enregistrer au format PDF »).
+- **Excel** : un troisième bouton apparaît quand le contenu comporte au moins un tableau. Le `.xlsx` contient une
+  feuille par tableau (nommée d'après le titre qui le précède), les nombres à la française deviennent de vrais nombres
+  (euros et pourcentages gardent leur format), les téléphones, codes postaux et SIRET restent en texte. SheetJS
+  (`xlsx@0.18.5`) est chargé au premier clic depuis esm.sh. Pas de papier à en-tête ; les documents HTML n'ont pas ce bouton.
 - Papier à en-tête : « Mon entreprise » › Papier à en-tête (coordonnées et logo). Les données sont en base dans
   `studio_workspaces.entete` et `logo_chemin` (migration `20261112120000`). Le logo est rangé dans le bucket
   `studio-medias`, en PNG, JPEG ou WebP (pas de SVG), 500 Ko au maximum.
@@ -386,7 +390,9 @@ livrables et visuels (`dossier_id` sur `studio_documents`, `studio_livrables`, `
     modèle, ainsi que la suite de la conversation.
   - L'image elle-même n'est pas conservée, et le coût de lecture s'ajoute à celui de la demande.
 - **Documents HTML** : outils `document_rediger`, `document_lire` et `document_modifier`. Le document
-  est un livrable `format = 'html'` (à valider, avec versions).
+  est un livrable `format = 'html'` (à valider, avec versions). Si l'agent réécrit avec `document_rediger` un document
+  de la même conversation encore « à valider » (même titre, mentions de version ignorées : `cleTitre`), c'est une
+  nouvelle version du même livrable : une seule validation, sur la dernière version.
   - Il s'ouvre dans un panneau à droite du chat, et depuis Livrables.
   - Il est modifiable en WYSIWYG dans un cadre `sandbox="allow-same-origin"` sans `allow-scripts`
     (`designMode`), puis exporté en PDF (impression) ou Word (.doc HTML) avec le papier à en-tête.

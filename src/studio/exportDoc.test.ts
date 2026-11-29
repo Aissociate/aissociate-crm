@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyserEnLigne, analyserMarkdown, documentHtml, lignesEntete, nomFichier } from './exportDoc';
+import { analyserEnLigne, analyserMarkdown, celluleExcel, documentHtml, feuillesExcel, lignesEntete, nomFichier } from './exportDoc';
 
 describe('exports Word / PDF du Studio', () => {
   it('découpe une réponse Markdown en blocs', () => {
@@ -30,6 +30,23 @@ describe('exports Word / PDF du Studio', () => {
   it("utilise le nom de l'espace quand la raison sociale manque", () => {
     expect(lignesEntete({}, 'Démo — Les Délices').nom).toBe('Les Délices');
     expect(lignesEntete({ siret: '123', mentions: 'RCS' }, 'X').pied).toBe('X · SIRET 123 · RCS');
+  });
+
+  it('transforme chaque tableau en feuille Excel, nommée par le titre qui le précède', () => {
+    const f = feuillesExcel('## Budget : 2026/27\n\n| Poste | Montant | Part |\n|---|---|---|\n| **Loyer** | 1 250,50 € | 12,5 % |\n\nTexte\n\n| A |\n|---|\n| 3 |\n\n## Budget : 2026/27\n| B |\n|---|\n| x |');
+    expect(f.map((x) => x.nom)).toEqual(['Budget 2026 27', 'Tableau 2', 'Budget 2026 27 (2)']);
+    expect(f[0].lignes).toEqual([['Poste', 'Montant', 'Part'], ['Loyer', { v: 1250.5, z: '#,##0.00 "€"' }, { v: 0.125, z: '0.0%' }]]);
+    expect(feuillesExcel('Pas de tableau ici.')).toEqual([]);
+  });
+
+  it('reconnaît les nombres sans abîmer téléphones, codes postaux et SIRET', () => {
+    expect(celluleExcel('1 234')).toBe(1234);
+    expect(celluleExcel('-3,5')).toBe(-3.5);
+    expect(celluleExcel('40 €')).toEqual({ v: 40, z: '#,##0 "€"' });
+    expect(celluleExcel('0692 12 34 56')).toBe('0692 12 34 56');
+    expect(celluleExcel('01000')).toBe('01000');
+    expect(celluleExcel('12345678901234')).toBe('12345678901234');
+    expect(celluleExcel('12/11/2026')).toBe('12/11/2026');
   });
 
   it('nomme un livrable Agent-Titre-Réf-vN', () => {

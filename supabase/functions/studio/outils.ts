@@ -23,7 +23,7 @@ import * as recherche from "./recherche.ts";
 import type { Usage } from "./flux.ts";
 import * as mailing from "./mailing.ts";
 import * as dossiers from "./dossiers.ts";
-import { CONSIGNE_DOCUMENT, nettoyerHtml, titreDuHtml } from "./html.ts";
+import { CONSIGNE_DOCUMENT, cleTitre, nettoyerHtml, titreDuHtml } from "./html.ts";
 import { comptesApplications, type CompteApplication } from "./applications.ts";
 import * as apps from "./applications_outils.ts";
 import { colonneSensibleAbsente, detecterSensible, type Sensible } from "./sensible.ts";
@@ -1155,6 +1155,26 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
           }
           const titre = String(a.titre ?? "").trim().slice(0, 200) || titreDuHtml(html) || "Document";
           if (html.replace(/<[^>]+>/g, "").trim().length < 20) return { resultat: "Document vide : fournis le HTML complet.", libelle: "Document non créé" };
+          // Même document encore « à valider » dans cette conversation (l'agent l'a réécrit au lieu de le
+          // corriger) : nouvelle version du même livrable, pour une seule validation, sur la dernière.
+          if (!ctx.essai && ctx.conversationId) {
+            const { data: enCours } = await ctx.sb.from("studio_livrables").select("id, titre, contenu, versions")
+              .eq("workspace_id", ctx.wsId).eq("conversation_id", ctx.conversationId).eq("agent_id", ctx.agentId)
+              .eq("format", "html").eq("statut", "a_valider").order("created_at", { ascending: false }).limit(20);
+            const cle = cleTitre(titre);
+            const meme = cle ? (enCours ?? []).find((x) => cleTitre(String(x.titre)) === cle) : undefined;
+            if (meme) {
+              if (meme.contenu === html) return { resultat: `Document ${refLivrable(meme.id)} inchangé.`, libelle: `Document « ${titre.slice(0, 60)} »`, document: { id: meme.id, titre: meme.titre } };
+              const versions = [{ titre: meme.titre, contenu: meme.contenu, action: null, par: ctx.acteur, le: new Date().toISOString() }, ...((meme.versions ?? []) as unknown[])].slice(0, 20);
+              const { error } = await ctx.sb.from("studio_livrables").update({ titre, contenu: html, versions }).eq("id", meme.id).eq("statut", "a_valider");
+              if (error) return { resultat: `Modification impossible : ${error.message}`, libelle: "Document non modifié" };
+              await journaliser(ctx.sb, { wsId: ctx.wsId, acteur: ctx.acteur, agentId: ctx.agentId, action: "livrable_modifie", detail: { livrable: meme.id, titre, version: versions.length + 1 } });
+              return {
+                resultat: `Ce document existait déjà (${refLivrable(meme.id)}), encore à valider : il est mis à jour, l'ancienne version reste dans l'historique. Une seule validation est demandée, sur cette dernière version.`,
+                libelle: `Document « ${titre.slice(0, 60)} » mis à jour`, document: { id: meme.id, titre },
+              };
+            }
+          }
           const d = await dossierPour(a.dossier);
           const { data: l, error } = await creerLivrable({ titre, contenu: html, format: "html", dossier_id: d.id });
           if (error) return { resultat: `Document non créé : ${error.message}`, libelle: "Document non créé" };
