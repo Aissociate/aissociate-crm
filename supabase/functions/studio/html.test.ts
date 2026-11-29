@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nettoyerHtml, titreDuHtml } from './html';
+import { cleTitre, nettoyerHtml, titreDuHtml } from './html';
 import { imageValide } from './vision';
 
 describe('documents HTML des agents', () => {
@@ -21,6 +21,10 @@ describe('documents HTML des agents', () => {
   it('déduit un titre du premier intitulé', () => {
     expect(titreDuHtml('<style></style><h1>Proposition <b>Dupont</b></h1>')).toBe('Proposition Dupont');
     expect(titreDuHtml('<p>sans titre</p>')).toBe('');
+    // Même fichier malgré la mention de version : une seule validation, sur la dernière.
+    expect(cleTitre('Devis Dupont — V2 (corrigé)')).toBe(cleTitre('devis dupont'));
+    expect(cleTitre('Proposition Dupont - version finale')).toBe(cleTitre('Proposition Dupont'));
+    expect(cleTitre('Devis Dupont')).not.toBe(cleTitre('Devis Martin'));
   });
   it('n\'accepte que des images raster en URL data', () => {
     expect(imageValide('data:image/png;base64,iVBORw0KGgo=')).toBeTruthy();
