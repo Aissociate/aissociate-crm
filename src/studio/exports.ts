@@ -2,12 +2,14 @@
 // Liaison navigateur de exportDoc.ts (pur) : lecture de l'en-tête, logo, téléchargement.
 import { appel, extraireRelais, type EnteteComplete } from './api';
 import { sansMarqueursMedia } from './marqueursMedia';
-import { construireDocx, documentHtml, documentWordHtml, nomFichier, type DocExport, type Logo, type Nommage } from './exportDoc';
+import { construireDocx, documentHtml, documentWordHtml, feuillesExcel, nomFichier, type DocExport, type Logo, type Nommage } from './exportDoc';
 import { htmlSur } from './htmlSur';
 
 // Même approche que l'extraction PDF du CRM : bibliothèque chargée au premier clic
 // depuis un CDN ESM, sans alourdir le bundle ni toucher au lockfile.
 const DOCX_CDN = 'https://esm.sh/docx@9.5.1';
+// Même version que la lecture des tableurs déposés (extraction.ts).
+const XLSX_CDN = 'https://esm.sh/xlsx@0.18.5';
 
 let enteteCache: Promise<EnteteComplete> | null = null;
 /** En-tête lu une fois par session (et relu après une modification dans « Mon entreprise »). */
@@ -58,6 +60,36 @@ export async function exporterWord(s: Source): Promise<void> {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = nomFichier(nommage(s), 'docx');
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+/** Contenu tel qu'il est exporté : sans balise de relais ni repère de média. */
+const contenuExporte = (contenu: string) => sansMarqueursMedia(extraireRelais(contenu).texte);
+
+/** Vrai si le contenu comporte au moins un tableau : le bouton « Excel » n'est proposé que dans ce cas. */
+export const aTableaux = (contenu: string) => feuillesExcel(contenuExporte(contenu)).length > 0;
+
+/** Classeur Excel (.xlsx) : une feuille par tableau de la réponse, nombres reconnus, filtres sur la ligne de titres. */
+export async function exporterExcel(s: Source): Promise<void> {
+  const feuilles = feuillesExcel(contenuExporte(s.contenu));
+  if (!feuilles.length) throw new Error('Aucun tableau à exporter.');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const X: any = await import(/* @vite-ignore */ XLSX_CDN);
+  const classeur = X.utils.book_new();
+  for (const f of feuilles) {
+    const feuille = X.utils.aoa_to_sheet(f.lignes.map((l) => l.map((c) => (typeof c === 'object' ? { t: 'n', v: c.v, z: c.z } : c))));
+    const colonnes = Math.max(...f.lignes.map((l) => l.length));
+    feuille['!cols'] = Array.from({ length: colonnes }, (_, k) => ({
+      wch: Math.min(60, Math.max(8, ...f.lignes.map((l) => { const c = l[k]; return String(typeof c === 'object' ? c.v : c ?? '').length + 2; }))),
+    }));
+    if (feuille['!ref']) feuille['!autofilter'] = { ref: feuille['!ref'] };
+    X.utils.book_append_sheet(classeur, feuille, f.nom);
+  }
+  const octets: ArrayBuffer = X.write(classeur, { bookType: 'xlsx', type: 'array' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = nomFichier(nommage(s), 'xlsx');
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
