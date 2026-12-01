@@ -1,8 +1,8 @@
-# CGV du Studio : ajout de l'Option Prospection (projet)
+# CGV du Studio : Option Prospection et badge de découverte du Stage
 
-Projet de modification des CGV « Agents virtuels IA » en vigueur. **Non appliqué.** Les CGV ne sont pas dans le dépôt : ce sont des livrables de l'espace Aissociate, en base de production, désignés par `studio_config.cgv_livrables`. Toute modification change leur empreinte et redemande l'acceptation à chaque utilisateur du Studio à sa prochaine connexion.
+Modifications apportées aux CGV « Agents virtuels IA » le 2 décembre 2026 (version 1.1). Les CGV ne sont pas dans le dépôt : ce sont des livrables de l'espace Aissociate, en base de production, désignés par `studio_config.cgv_livrables`. Toute modification change leur empreinte et redemande l'acceptation à chaque utilisateur du Studio à sa prochaine connexion.
 
-À faire relire par un conseil avant application. Trois points sont des choix, pas des reprises de l'existant : Contacts non remboursables, non cessibles et perdus à la clôture de l'espace ; interdiction de revente ; absence de garantie sur l'exactitude des fiches.
+Trois points sont des choix, pas des reprises de l'existant, et méritent la relecture d'un conseil : Contacts non remboursables, non cessibles et perdus à la clôture de l'espace ; interdiction de revente ; absence de garantie sur l'exactitude des fiches.
 
 ## Article 2 : deux définitions ajoutées
 
@@ -12,13 +12,19 @@ Ajouté avant « **Données du Client** : » :
 >
 > **Contact** : fiche d'établissement restituée au Client par l'Option Prospection (dénomination, activité, adresse, téléphone, site internet, note et nombre d'avis, lorsqu'ils sont publiés).
 
-## Article 4.6 : cadeau du Stage
+## Article 4.6 : badge de découverte et cadeau du Stage
 
-Ajouté après « **sans badge d'accès** à un service tiers. » :
+Remplace « **sans badge d'accès** à un service tiers. » :
 
-> Il comprend, à titre de découverte et une seule fois par espace, **dix (10) Contacts** de l'Option Prospection.
+> avec **un (1) badge d'accès offert pendant les sept (7) jours** qui suivent l'ouverture de l'espace, puis sans badge d'accès à un service tiers : passé ce délai, la connexion établie reste en place mais les Agents ne l'utilisent plus tant qu'aucun Contrat ou Avenant ne comprend de badge. Il comprend, à titre de découverte et une seule fois par espace, **dix (10) Contacts** de l'Option Prospection.
 
-## Article 5.1 : ligne de prix
+## Article 5.1 : ligne du Stage
+
+Remplace « 10 h de travail par mois, aucun badge d'accès, 1 responsable, 1 Go | » :
+
+> 10 h de travail par mois, 1 badge d'accès offert les 7 premiers jours puis aucun, 1 responsable, 1 Go |
+
+## Article 5.1 : ligne de prix de l'option
 
 Ajouté avant « | Parcours d'intégration (facultatif) | » :
 
@@ -40,4 +46,4 @@ Ajouté avant « ## Article 12 — » :
 
 Ajouté après « **23.3.** » :
 
-> Version 1.1 — 1er décembre 2026 (ajout de l'Option Prospection : articles 2, 4.6, 5.1, 5.6 et 11.7).
+> Version 1.1 — 2 décembre 2026 (Option Prospection : articles 2, 4.6, 5.1, 5.6 et 11.7 ; badge d'accès de découverte du Stage : articles 4.6 et 5.1).
