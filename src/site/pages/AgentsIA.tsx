@@ -8,7 +8,7 @@ import Footer from '../components/Footer';
 import SEO, { SITE_URL } from '../components/SEO';
 import { supabase } from '@/lib/supabase';
 import { APPLICATIONS_UN_CLIC, logoConnecteur } from '@/lib/tarifConnecteurs';
-import { BADGE_DECOUVERTE_JOURS, BADGES_DECOUVERTE, bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser, type ContratId } from '../../../supabase/functions/studio/contrats';
+import { BADGE_DECOUVERTE_JOURS, BADGES_DECOUVERTE, bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser, PROSPECTION, type ContratId } from '../../../supabase/functions/studio/contrats';
 import SamDemo from '../components/SamDemo';
 
 /**
@@ -42,6 +42,7 @@ const COMPARAISON = [
   { critere: 'Montée en compétences', salarie: "L'employeur doit adapter son salarié à son poste et le former : du temps et un budget.", agent: "Il apprend de vos documents et de vos corrections. Pour votre équipe, un parcours d'intégration finançable par l'OPCO." },
   { critere: 'Fin du contrat', salarie: 'Démission, licenciement ou rupture conventionnelle : préavis, procédure et indemnités.', agent: "En CDD, sans engagement : vous l'arrêtez quand vous voulez." },
 ];
+const CONTACTS_PACK = PROSPECTION.contacts.toLocaleString('fr-FR');
 const prixAvenant = (id: string) => [...COMPTEURS, ...INTERRUPTEURS].find((a) => a.id === id)!.prix;
 
 // ── L'équipe (miroir du catalogue du Studio : super-pouvoirs réels) ─────────
@@ -71,7 +72,7 @@ const AGENTS: Agent[] = [
   {
     id: 'sam', prenom: 'Sam', metier: 'Commercial & prospection', couleur: '#3b82f6', minutes: 25,
     accroche: 'La prospection que vous repoussez depuis trois mois.',
-    pouvoirs: ['Séquence de prospection en 3 messages (LinkedIn ou e-mail)', 'Script d\'appel : découverte, objections, closing', 'Trois réponses à une objection client'],
+    pouvoirs: ['Séquence de prospection en 3 messages (LinkedIn ou e-mail)', 'Script d\'appel : découverte, objections, closing', 'Trois réponses à une objection client', 'Liste de prospects locaux trouvés sur Google Maps (option)'],
     cas: [
       { titre: '« C\'est trop cher »', texte: 'Trois réponses prêtes, de la plus douce à la plus directe, adaptées à votre offre.' },
       { titre: 'Les comités d\'entreprise', texte: 'Une séquence personnalisée pour décrocher les commandes groupées.' },
@@ -120,6 +121,7 @@ const faqAgents = () => [
   { question: 'Combien ça coûte vraiment ?', answer: `Vos agents commencent en stage, gratuitement et sans limite de durée (10 h de travail par mois, un outil relié la première semaine). Ensuite, vous choisissez un contrat : ${PAYANTS.map((c) => `${c.nom} à ${eur(c.prix)}`).join(', ')} HT par mois, agents illimités. Vous ne payez que les heures de travail et les accès à vos outils dont ils ont besoin. En CDD, sans engagement ; en CDI annuel, deux mois offerts.` },
   { question: 'Puis-je essayer avant de payer ?', answer: "Oui : tout commence par un stage gratuit, sans carte bancaire et sans limite de durée. Vous décrivez votre entreprise en 10 minutes, votre espace s'ouvre aussitôt et vos identifiants arrivent par e-mail. Vous signez un contrat seulement quand vous voulez plus d'heures ou brancher vos outils : rien n'est facturé automatiquement." },
   { question: 'Les connecteurs sont-ils compris ?', answer: `Chaque outil relié (messagerie, agenda, réseau social, logiciel…) utilise un badge d'accès. Les contrats en comprennent : ${PAYANTS.map((c) => `${c.badges} en ${c.nom.toLowerCase()}`).join(', ')}. Un badge de plus coûte ${eur(prixAvenant('badges'))} HT par mois. Le stage en offre ${BADGES_DECOUVERTE === 1 ? 'un' : BADGES_DECOUVERTE} pendant les ${BADGE_DECOUVERTE_JOURS} premiers jours, puis aucun.` },
+  { question: 'Sam peut-il me trouver des prospects ?', answer: `Oui, avec l'option Prospection. Vous lui décrivez une cible (« les restaurants de Saint-Pierre », « les garages du Port ») et il vous rend la liste des entreprises trouvées sur Google Maps : nom, activité, adresse, téléphone, site web, note. L'option se règle à part, en ligne depuis votre espace : ${eur(PROSPECTION.prix)} HT les ${CONTACTS_PACK} contacts, en une fois, sans abonnement. Un contact correspond à une fiche trouvée ; ce que vous n'utilisez pas se reporte. En stage, ${PROSPECTION.offertsStage} contacts sont offerts pour essayer. Il s'agit de fiches publiques d'entreprises, sans adresse e-mail : vous restez responsable de la façon dont vous les contactez.` },
   { question: 'En combien de temps est-ce opérationnel ?', answer: `Vos agents répondent dès l'ouverture de votre espace, avec ce que vous avez décrit dans le questionnaire. Si vous voulez aller plus vite, un formateur installe vos agents et forme votre équipe en une demi-journée (parcours d'intégration à ${eur(INTEGRATION_HT)} HT, finançable par votre OPCO).` },
   { question: 'Les agents envoient-ils des messages à ma place ?', answer: "Ils préparent, vous validez. Rien ne part vers vos clients sans votre accord. Les connecteurs (Google Workspace, Outlook, Facebook, Instagram, LinkedIn, TikTok…) permettent de préparer du contenu directement adapté à vos outils." },
   { question: 'Et mes données ?', answer: "Votre espace est cloisonné : vos données ne sont visibles que de vous et de votre équipe. Hébergement en Union européenne, mots de passe et secrets chiffrés, conformité RGPD." },
@@ -526,6 +528,20 @@ export default function AgentsIA() {
                   ))}
                 </ul>
               </div>
+            <div id="prospection" className="rounded-2xl border border-blue-200 bg-blue-50/50 p-6 md:col-span-2">
+              <p className="text-sm font-semibold uppercase tracking-wider text-blue-700">Option Prospection · Sam</p>
+              <p className="mt-1 font-semibold">Des listes de prospects locaux, à la demande : {eur(PROSPECTION.prix)} HT les {CONTACTS_PACK} contacts</p>
+              <p className="mt-2 text-sm text-neutral-600">
+                Décrivez une cible à Sam (« les restaurants de Saint-Pierre »). Il cherche sur Google Maps et vous rend les entreprises trouvées :
+                nom, activité, adresse, téléphone, site web et note. Vous payez les fiches trouvées, pas les recherches.
+              </p>
+              <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+                {['Paiement en une fois depuis votre espace, sans abonnement', 'Les contacts non utilisés se reportent', `${PROSPECTION.offertsStage} contacts offerts en stage pour essayer`].map((t) => (
+                  <li key={t} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />{t}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-neutral-500">Fiches publiques d'entreprises, sans adresse e-mail. Hors contrat et hors avenants.</p>
+            </div>
             <div className="rounded-2xl border border-neutral-200 bg-white p-6 md:col-span-2">
               <p className="font-semibold">Toutes les autres applications, en un clic</p>
               <p className="mt-1 text-sm text-neutral-600">
