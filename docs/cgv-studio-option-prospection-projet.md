@@ -50,11 +50,13 @@ Ajouté après « **23.3.** » :
 
 ---
 
-# Projet de version 1.2 : adresses e-mail de contact (NON APPLIQUÉ)
+# Version 1.2 : adresses e-mail de contact (appliquée le 2 décembre 2026)
 
-Depuis la branche `studio-prospection-emails`, l'Option Prospection restitue aussi l'adresse e-mail que l'entreprise publie sur son propre site internet. La version 1.1 en vigueur dit l'inverse (article 11.7 : « ne fournit aucune adresse électronique ») : les deux remplacements ci-dessous sont à appliquer aux livrables CGV en base de production **avant ou en même temps** que la mise en production du code. Les appliquer change l'empreinte des CGV et redemande l'acceptation à chaque utilisateur.
+L'Option Prospection restitue aussi l'adresse e-mail que l'entreprise publie sur son propre site internet (branche `studio-prospection-emails`, PR 62). Les trois remplacements ci-dessous ont été appliqués au livrable CGV en base de production le 2 décembre 2026, avant la mise en production du code ; chaque utilisateur du Studio doit accepter de nouveau les CGV à sa prochaine connexion. L'ancien texte est gardé sur le serveur dans `/root/cgv-studio-avant-2026-12-02-v1.2.md`.
 
-Deux points sont des choix et méritent la relecture d'un conseil : la fourniture d'adresses électroniques, qui peuvent être des données personnelles lorsqu'elles sont nominatives (article 9) ; le rappel des règles de la prospection par courrier électronique mis à la charge du Client.
+Un projet d'interdiction des envois groupés aux Contacts depuis le Studio a été écarté : obligation nouvelle du Client, elle aurait pu relever du préavis de soixante jours de l'article 23.2. La consigne de l'agent empêche ces envois côté produit.
+
+Un point est un choix et mérite la relecture d'un conseil : la fourniture d'adresses électroniques, qui peuvent être des données personnelles lorsqu'elles sont nominatives (article 9). L'annexe RGPD n'a pas été modifiée.
 
 ## Article 2 : définition de « Contact »
 
@@ -66,10 +68,10 @@ Remplace « (dénomination, activité, adresse, téléphone, site internet, note
 
 Remplace l'article 11.7 en entier :
 
-> **11.7. Option Prospection.** Les Contacts proviennent de fiches d'établissement rendues publiques par leurs titulaires sur un service tiers et, pour l'adresse électronique de contact, du site internet que l'établissement y désigne. Le Prestataire n'en garantit ni l'exhaustivité, ni l'exactitude, ni l'actualité ; en particulier, il ne garantit pas qu'une adresse électronique soit restituée pour chaque Contact, un Contact étant décompté qu'il en comporte une ou non. Le Client est seul responsable de l'usage qu'il en fait, en particulier du respect des règles applicables à la prospection commerciale (information des personnes, droit d'opposition, opposition au démarchage téléphonique, prospection par courrier électronique limitée à un objet en rapport avec l'activité professionnelle du destinataire et assortie d'un moyen simple de s'y opposer) et, lorsqu'une fiche ou une adresse électronique concerne une personne physique, de la réglementation visée à l'article 9. Il s'interdit d'adresser des envois groupés aux Contacts depuis le Studio, et de revendre ou de céder les Contacts à des tiers.
+> **11.7. Option Prospection.** Les Contacts proviennent de fiches d'établissement rendues publiques par leurs titulaires sur un service tiers et, pour l'adresse électronique de contact, du site internet que l'établissement y désigne. Le Prestataire n'en garantit ni l'exhaustivité, ni l'exactitude, ni l'actualité ; en particulier, il ne garantit pas qu'une adresse électronique soit restituée pour chaque Contact, un Contact étant décompté qu'il en comporte une ou non. Le Client est seul responsable de l'usage qu'il en fait, en particulier du respect des règles applicables à la prospection commerciale (information des personnes, droit d'opposition, opposition au démarchage téléphonique, prospection par courrier électronique limitée à un objet en rapport avec l'activité professionnelle du destinataire et assortie d'un moyen simple de s'y opposer) et, lorsqu'une fiche ou une adresse électronique concerne une personne physique, de la réglementation visée à l'article 9. Il s'interdit de revendre ou de céder les Contacts à des tiers.
 
 ## Article 23.3 : version
 
-Ajouté après la ligne de la version 1.1 :
+Ajouté après « **23.3.** » :
 
-> Version 1.2 — [date d'application] (Option Prospection : adresse électronique de contact, articles 2 et 11.7).
+> Version 1.2 — 2 décembre 2026 (Option Prospection : adresse électronique de contact, articles 2 et 11.7).
