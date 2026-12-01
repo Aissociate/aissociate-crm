@@ -4,11 +4,12 @@
 // - Un seul compte Apify, celui d'Aissociate (secret APIFY_TOKEN) : le client ne connecte rien.
 // - Une recherche = un « run » Apify. L'API attend 60 s au plus par appel : prospects_chercher
 //   lance le run et rend les fiches s'il finit à temps ; sinon l'agent rappelle prospects_resultats.
-// - Coût : facturé à la fiche. Entrée minimale (ni avis, ni photos, ni enrichissement) et plafond
-//   par recherche (maxItems). Côté client, les fiches puisent dans les contacts prépayés de
-//   l'option Prospection (prospection_option.ts).
-// - Les fiches décrivent des ENTREPRISES (nom, téléphone, site) : aucune adresse e-mail n'est
-//   collectée ici, et rien n'est ajouté aux contacts des mailings (réservés aux abonnés consentants).
+// - Coût : facturé à la fiche. Entrée réduite (ni avis, ni photos, ni enrichissement de personnes)
+//   et plafond par recherche (maxItems). Seule option payante : scrapeContacts, qui fait lire à
+//   l'acteur le site de l'entreprise pour en tirer les adresses e-mail de contact. Côté client, les
+//   fiches puisent dans les contacts prépayés de l'option Prospection (prospection_option.ts).
+// - Les fiches décrivent des ENTREPRISES (nom, téléphone, site, e-mails publiés sur leur site) :
+//   rien n'est ajouté aux contacts des mailings (réservés aux abonnés consentants).
 // Les fonctions sans réseau sont pures (testées).
 
 const BASE = "https://api.apify.com/v2";
@@ -26,7 +27,11 @@ export const prospectionActive = (agentId: string | null | undefined) => AGENTS_
 export type Prospect = {
   nom: string; categorie: string; adresse: string; ville: string; code_postal: string;
   telephone: string; site: string; note: number | null; avis: number | null; lien: string; place_id: string;
+  /** Adresses publiées sur le site de l'entreprise (option scrapeContacts) ; absent des recherches antérieures. */
+  emails?: string[];
 };
+/** Adresses e-mail gardées par fiche. */
+export const EMAILS_MAX = 2;
 
 /** Texte d'un champ de recherche : espaces réduits, longueur bornée. */
 export function texteRecherche(brut: unknown, max = 120): string {
@@ -39,12 +44,12 @@ export function nombreFiches(brut: unknown): number {
   return Number.isFinite(n) && n > 0 ? Math.min(FICHES_MAX, Math.max(5, n)) : FICHES_DEFAUT;
 }
 
-/** Entrée de l'acteur, au coût le plus bas : la fiche seule, sans avis, photos ni enrichissement. */
+/** Entrée de l'acteur : la fiche et les contacts lus sur le site de l'entreprise, sans avis, photos ni enrichissement de personnes. */
 export function entreeActeur(activite: string, zone: string, nombre: number): Record<string, unknown> {
   return {
     searchStringsArray: [activite], locationQuery: zone, maxCrawledPlacesPerSearch: nombre,
     language: "fr", skipClosedPlaces: true,
-    scrapePlaceDetailPage: false, scrapeContacts: false, maxReviews: 0, maxImages: 0,
+    scrapePlaceDetailPage: false, scrapeContacts: true, maxReviews: 0, maxImages: 0,
     maximumLeadsEnrichmentRecords: 0, enableCompetitorAnalysis: false,
   };
 }
@@ -57,6 +62,20 @@ const nombreOuNul = (brut: unknown): number | null => {
   const n = Number(brut);
   return brut !== null && brut !== undefined && brut !== "" && Number.isFinite(n) ? n : null;
 };
+// Faux positifs courants de la lecture d'un site : fichiers (« logo@2x.png »), adresses techniques ou d'exemple.
+const EMAIL = /^[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const FAUX_EMAIL = /\.(png|jpe?g|gif|webp|svg|css|js)$|@(sentry|example|exemple|domain|domaine|email|wixpress)\.|^(noreply|no-reply|ne-pas-repondre)@/;
+/** Adresses e-mail d'une fiche : valides, en minuscules, sans doublon ni faux positif, EMAILS_MAX au plus. */
+export function adressesEmail(brut: unknown): string[] {
+  const out: string[] = [];
+  for (const x of Array.isArray(brut) ? brut : [brut]) {
+    const e = String(x ?? "").trim().toLowerCase().replace(/^mailto:/, "");
+    if (e.length > 100 || !EMAIL.test(e) || FAUX_EMAIL.test(e) || out.includes(e)) continue;
+    out.push(e);
+    if (out.length >= EMAILS_MAX) break;
+  }
+  return out;
+}
 const court = (brut: unknown, max: number) => String(brut ?? "").replace(/[\s|]+/g, " ").trim().slice(0, max);
 
 /** Fiches de l'acteur → prospects : sans nom, fermée définitivement ou en double = écartée. */
@@ -75,6 +94,7 @@ export function normaliser(items: unknown, max = FICHES_MAX): Prospect[] {
       nom, categorie: court(i.categoryName, 80), adresse: court(i.address, 200), ville: court(i.city, 80),
       code_postal: court(i.postalCode, 12), telephone: court(i.phone, 30), site: adresseWeb(i.website),
       note: nombreOuNul(i.totalScore), avis: nombreOuNul(i.reviewsCount), lien: adresseWeb(i.url), place_id,
+      emails: adressesEmail(i.emails ?? i.email),
     });
     if (out.length >= max) break;
   }
@@ -85,8 +105,8 @@ export function normaliser(items: unknown, max = FICHES_MAX): Prospect[] {
 export function tableau(prospects: Prospect[]): string {
   if (!prospects.length) return "(aucune fiche)";
   const ligne = (p: Prospect, n: number) =>
-    `| ${n} | ${p.nom} | ${p.categorie || "—"} | ${[p.code_postal, p.ville].filter(Boolean).join(" ") || p.adresse || "—"} | ${p.telephone || "—"} | ${p.site || "—"} | ${p.note === null ? "—" : `${p.note}${p.avis === null ? "" : ` (${p.avis} avis)`}`} |`;
-  return ["| N° | Entreprise | Activité | Commune | Téléphone | Site | Note Google |", "|---|---|---|---|---|---|---|",
+    `| ${n} | ${p.nom} | ${p.categorie || "—"} | ${[p.code_postal, p.ville].filter(Boolean).join(" ") || p.adresse || "—"} | ${p.telephone || "—"} | ${p.emails?.join(", ") || "—"} | ${p.site || "—"} | ${p.note === null ? "—" : `${p.note}${p.avis === null ? "" : ` (${p.avis} avis)`}`} |`;
+  return ["| N° | Entreprise | Activité | Commune | Téléphone | E-mail | Site | Note Google |", "|---|---|---|---|---|---|---|---|",
     ...prospects.map((p, k) => ligne(p, k + 1))].join("\n");
 }
 
@@ -142,7 +162,7 @@ export async function suivre(runId: string): Promise<EtatRun> {
   return etatRun((j as { data?: unknown } | null)?.data);
 }
 
-const CHAMPS = "title,categoryName,address,city,postalCode,phone,website,totalScore,reviewsCount,url,placeId,permanentlyClosed";
+const CHAMPS = "title,categoryName,address,city,postalCode,phone,website,totalScore,reviewsCount,url,placeId,permanentlyClosed,emails";
 /** Fiches d'un run (réponse = tableau JSON brut). */
 export async function fiches(datasetId: string, nombre: number): Promise<Prospect[]> {
   const q = new URLSearchParams({ format: "json", clean: "true", limit: String(nombre + 10), fields: CHAMPS });

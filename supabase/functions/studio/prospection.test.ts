@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  debutMois, entreeActeur, etatRun, nombreFiches, normaliser, prefixeReference,
+  adressesEmail, debutMois, entreeActeur, etatRun, nombreFiches, normaliser, prefixeReference,
   prospectionActive, refRecherche, tableau, texteRecherche,
 } from "./prospection.ts";
 
@@ -19,15 +19,15 @@ describe("prospection Google Maps", () => {
     expect(nombreFiches("20 fiches")).toBe(20);
   });
 
-  it("entreeActeur : la fiche seule, aucune option payante", () => {
+  it("entreeActeur : la fiche et les contacts du site, aucune autre option payante", () => {
     const e = entreeActeur("plombier", "Saint-Pierre, La Réunion", 10);
     expect(e).toMatchObject({ searchStringsArray: ["plombier"], locationQuery: "Saint-Pierre, La Réunion", maxCrawledPlacesPerSearch: 10, language: "fr" });
-    expect(e).toMatchObject({ scrapeContacts: false, scrapePlaceDetailPage: false, maxReviews: 0, maxImages: 0, maximumLeadsEnrichmentRecords: 0 });
+    expect(e).toMatchObject({ scrapeContacts: true, scrapePlaceDetailPage: false, maxReviews: 0, maxImages: 0, maximumLeadsEnrichmentRecords: 0 });
   });
 
   it("normaliser : écarte sans nom, fermées et doublons ; adresses web vérifiées", () => {
     const r = normaliser([
-      { title: "Plomberie  Payet", categoryName: "Plombier", address: "1 rue A, 97410 Saint-Pierre", city: "Saint-Pierre", postalCode: "97410", phone: "+262 262 00 00 00", website: "https://payet.re", totalScore: 4.6, reviewsCount: 38, url: "https://www.google.com/maps/place/x", placeId: "A1" },
+      { title: "Plomberie  Payet", categoryName: "Plombier", address: "1 rue A, 97410 Saint-Pierre", city: "Saint-Pierre", postalCode: "97410", phone: "+262 262 00 00 00", website: "https://payet.re", totalScore: 4.6, reviewsCount: 38, url: "https://www.google.com/maps/place/x", placeId: "A1", emails: ["Contact@Payet.re", "contact@payet.re"] },
       { title: "Plomberie Payet", placeId: "A1" },
       { title: "Fermé", permanentlyClosed: true, placeId: "B2" },
       { title: "", placeId: "C3" },
@@ -35,17 +35,26 @@ describe("prospection Google Maps", () => {
       null,
     ]);
     expect(r).toHaveLength(2);
-    expect(r[0]).toMatchObject({ nom: "Plomberie Payet", telephone: "+262 262 00 00 00", site: "https://payet.re", note: 4.6, avis: 38, place_id: "A1" });
-    expect(r[1]).toMatchObject({ nom: "Sans site SARL", site: "", note: null, avis: null });
+    expect(r[0]).toMatchObject({ nom: "Plomberie Payet", telephone: "+262 262 00 00 00", site: "https://payet.re", note: 4.6, avis: 38, place_id: "A1", emails: ["contact@payet.re"] });
+    expect(r[1]).toMatchObject({ nom: "Sans site SARL", site: "", note: null, avis: null, emails: [] });
     expect(normaliser("pas un tableau")).toEqual([]);
     expect(normaliser([{ title: "a" }, { title: "b" }, { title: "c" }], 2)).toHaveLength(2);
   });
 
+  it("adressesEmail : valides, en minuscules, sans doublon ni faux positif, 2 au plus", () => {
+    expect(adressesEmail(["mailto:Accueil@Garage.re", "logo@2x.png", "abc@sentry.io", "noreply@garage.re", "pas une adresse", null])).toEqual(["accueil@garage.re"]);
+    expect(adressesEmail(["a@x.re", "b@x.re", "c@x.re"])).toEqual(["a@x.re", "b@x.re"]);
+    expect(adressesEmail("contact@x.re")).toEqual(["contact@x.re"]);
+    expect(adressesEmail(undefined)).toEqual([]);
+  });
+
   it("tableau : une ligne par prospect, tirets pour les vides", () => {
-    const t = tableau(normaliser([{ title: "A", city: "Le Tampon", postalCode: "97430", totalScore: 4, reviewsCount: 2 }, { title: "B" }]));
+    const t = tableau(normaliser([{ title: "A", city: "Le Tampon", postalCode: "97430", totalScore: 4, reviewsCount: 2, emails: ["a@x.re"] }, { title: "B" }]));
     expect(t.split("\n")).toHaveLength(4);
-    expect(t).toContain("| 1 | A | — | 97430 Le Tampon | — | — | 4 (2 avis) |");
-    expect(t).toContain("| 2 | B | — | — | — | — | — |");
+    expect(t).toContain("| 1 | A | — | 97430 Le Tampon | — | a@x.re | — | 4 (2 avis) |");
+    expect(t).toContain("| 2 | B | — | — | — | — | — | — |");
+    // Recherche rangée avant l'option : pas de champ emails.
+    expect(tableau([{ nom: "C", categorie: "", adresse: "", ville: "", code_postal: "", telephone: "", site: "", note: null, avis: null, lien: "", place_id: "" }])).toContain("| 1 | C | — | — | — | — | — | — |");
     expect(tableau([])).toBe("(aucune fiche)");
   });
 

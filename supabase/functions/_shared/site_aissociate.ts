@@ -39,7 +39,7 @@ ${GRILLE_CONTRATS}
 - CDD = mensuel sans engagement, résiliable à tout moment. CDI = engagement d'un an réglé en une fois, 12 mois pour le prix de 10.
 - Avenants modifiables à tout moment :
 ${AVENANTS}
-- Option Prospection de Sam, hors contrat : ${OPTION_PROSPECTION}. Sam cherche des entreprises locales sur Google Maps (nom, activité, adresse, téléphone, site, note) ; un contact = une fiche trouvée, décomptée d'un solde prépayé qui se reporte de mois en mois. Paiement en ligne depuis l'espace, en une fois, sans abonnement. ${PROSPECTION.offertsStage} contacts offerts en Stage, une seule fois.
+- Option Prospection de Sam, hors contrat : ${OPTION_PROSPECTION}. Sam cherche des entreprises locales sur Google Maps (nom, activité, adresse, téléphone, site, note, et adresse e-mail de contact quand le site de l'entreprise en affiche une) ; un contact = une fiche trouvée, décomptée d'un solde prépayé qui se reporte de mois en mois. Paiement en ligne depuis l'espace, en une fois, sans abonnement. ${PROSPECTION.offertsStage} contacts offerts en Stage, une seule fois.
 - Parcours d'intégration (facultatif) : ${eur(INTEGRATION_HT)} HT une fois, une demi-journée avec un formateur qui branche les outils et forme l'équipe, finançable par l'OPCO.
 - Le Temps plein est le contrat le plus choisi ; recommande le plus petit contrat qui couvre le besoin réel du prospect.`;
 

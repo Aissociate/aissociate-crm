@@ -389,7 +389,7 @@ export default function PagePerimetre() {
                 <p className="mt-1 text-xs text-neutral-500">Reportés de mois en mois, sans date limite.{o.utilises_mois ? ` ${nb(o.utilises_mois)} utilisés ce mois-ci.` : ''}</p>
               </div>
               <div className="min-w-0 flex-1 text-sm text-neutral-600">
-                <p>Sam trouve pour vous des entreprises à contacter sur Google Maps : nom, activité, commune, téléphone, site et note, avec l'approche pour chacune.</p>
+                <p>Sam trouve pour vous des entreprises à contacter sur Google Maps : nom, activité, commune, téléphone, site, note et e-mail de contact quand le site en affiche un, avec l'approche pour chacune.</p>
                 <p className="mt-1 text-neutral-500">1 entreprise trouvée = 1 contact. Une recherche sans résultat ne coûte rien, et relire une recherche déjà faite non plus. Option facturée à part de votre contrat.</p>
                 {proprietaire ? (
                   o.paiement_en_ligne ? (
