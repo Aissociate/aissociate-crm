@@ -65,12 +65,27 @@ const nombreOuNul = (brut: unknown): number | null => {
 // Faux positifs courants de la lecture d'un site : fichiers (« logo@2x.png »), adresses techniques ou d'exemple.
 const EMAIL = /^[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 const FAUX_EMAIL = /\.(png|jpe?g|gif|webp|svg|css|js)$|@(sentry|example|exemple|domain|domaine|email|wixpress)\.|^(noreply|no-reply|ne-pas-repondre)@/;
-/** Adresses e-mail d'une fiche : valides, en minuscules, sans doublon ni faux positif, EMAILS_MAX au plus. */
-export function adressesEmail(brut: unknown): string[] {
+// Messageries grand public : une entreprise y a souvent son adresse, même avec un site à son nom.
+const WEBMAILS = new Set(["gmail.com", "googlemail.com", "outlook.com", "outlook.fr", "hotmail.com", "hotmail.fr", "live.fr", "live.com", "msn.com",
+  "yahoo.com", "yahoo.fr", "ymail.com", "orange.fr", "wanadoo.fr", "sfr.fr", "neuf.fr", "free.fr", "laposte.net", "bbox.fr", "icloud.com", "me.com",
+  "zeop.re", "izi.re", "only.fr", "protonmail.com", "proton.me", "gmx.fr", "gmx.com", "aol.com"]);
+/** Domaine d'un site, sans « www. » ; "" si l'adresse est illisible. */
+const domaineSite = (site: string): string => {
+  try { return new URL(site).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; }
+};
+/**
+ * Adresses e-mail d'une fiche : valides, en minuscules, sans doublon ni faux positif, EMAILS_MAX au plus.
+ * Avec le site de l'entreprise, seules restent les adresses à son nom de domaine ou sur une messagerie
+ * grand public : celles d'un tiers lues sur le site (hébergeur, agence web) sont écartées.
+ */
+export function adressesEmail(brut: unknown, site = ""): string[] {
   const out: string[] = [];
+  const domaine = domaineSite(site);
   for (const x of Array.isArray(brut) ? brut : [brut]) {
     const e = String(x ?? "").trim().toLowerCase().replace(/^mailto:/, "");
     if (e.length > 100 || !EMAIL.test(e) || FAUX_EMAIL.test(e) || out.includes(e)) continue;
+    const d = e.slice(e.indexOf("@") + 1);
+    if (domaine && !WEBMAILS.has(d) && d !== domaine && !d.endsWith(`.${domaine}`) && !domaine.endsWith(`.${d}`)) continue;
     out.push(e);
     if (out.length >= EMAILS_MAX) break;
   }
@@ -94,7 +109,7 @@ export function normaliser(items: unknown, max = FICHES_MAX): Prospect[] {
       nom, categorie: court(i.categoryName, 80), adresse: court(i.address, 200), ville: court(i.city, 80),
       code_postal: court(i.postalCode, 12), telephone: court(i.phone, 30), site: adresseWeb(i.website),
       note: nombreOuNul(i.totalScore), avis: nombreOuNul(i.reviewsCount), lien: adresseWeb(i.url), place_id,
-      emails: adressesEmail(i.emails ?? i.email),
+      emails: adressesEmail(i.emails ?? i.email, adresseWeb(i.website)),
     });
     if (out.length >= max) break;
   }

@@ -48,6 +48,13 @@ describe("prospection Google Maps", () => {
     expect(adressesEmail(undefined)).toEqual([]);
   });
 
+  it("adressesEmail : avec le site, écarte les adresses d'un tiers (hébergeur, agence web)", () => {
+    expect(adressesEmail(["contact@climatis.re", "support@o2switch.fr"], "http://climatis.re/")).toEqual(["contact@climatis.re"]);
+    expect(adressesEmail(["s.c.plomberie974@gmail.com"], "https://eurl-scp.fr/")).toEqual(["s.c.plomberie974@gmail.com"]);
+    expect(adressesEmail(["a@mail.garage.re", "b@garage.re"], "https://www.garage.re")).toEqual(["a@mail.garage.re", "b@garage.re"]);
+    expect(adressesEmail(["agence@web974.re"], "https://garage.re")).toEqual([]);
+  });
+
   it("tableau : une ligne par prospect, tirets pour les vides", () => {
     const t = tableau(normaliser([{ title: "A", city: "Le Tampon", postalCode: "97430", totalScore: 4, reviewsCount: 2, emails: ["a@x.re"] }, { title: "B" }]));
     expect(t.split("\n")).toHaveLength(4);
