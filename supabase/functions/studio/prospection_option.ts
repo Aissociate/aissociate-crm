@@ -11,10 +11,11 @@
 //   « decouverte », index unique).
 // Pack : studio_config `prospection_pack_prix_ht` / `prospection_pack_contacts`.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
+import { PROSPECTION } from "./contrats.ts";
 
 export type Pack = { prix: number; contacts: number };
-export const PACK_DEFAUT: Pack = { prix: 15, contacts: 1000 };
-export const OFFERTS_STAGE = 10;
+export const PACK_DEFAUT: Pack = { prix: PROSPECTION.prix, contacts: PROSPECTION.contacts };
+export const OFFERTS_STAGE = PROSPECTION.offertsStage;
 const CLES = ["prospection_pack_prix_ht", "prospection_pack_contacts"];
 const TABLE = "studio_prospection_contacts";
 

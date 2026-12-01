@@ -5,7 +5,7 @@
 // l'assistant IA du CRM (outil `site_web`), pour qu'ils tiennent le même discours.
 // L'offre chiffrée vient de supabase/functions/studio/contrats.ts (la même que
 // le site et la facturation) : ne jamais recopier un prix ici.
-import { bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser } from "../studio/contrats.ts";
+import { bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser, PROSPECTION } from "../studio/contrats.ts";
 
 export const SITE = "https://aissociate.re";
 /** Questionnaire d'inscription au Studio IA (Stage gratuit). */
@@ -20,10 +20,13 @@ export const GRILLE_CONTRATS = CONTRATS.map((c) => {
 }).join("\n");
 export const AVENANTS = [...COMPTEURS, ...INTERRUPTEURS].map((a) => `- ${a.nom} : ${eur(a.prix)} HT ${a.unite}`).join("\n");
 
+/** « 15 € HT les 1 000 contacts ». */
+export const OPTION_PROSPECTION = `${eur(PROSPECTION.prix)} HT les ${PROSPECTION.contacts.toLocaleString("fr-FR")} contacts`;
+
 export const STUDIO_PRESENTATION = `Une équipe d'agents IA spécialistes, configurés pour l'entreprise du client (sa fiche, ses tarifs, sa charte, ses contenus validés), accessibles dans un espace privé avec identifiant et mot de passe.
 - Léa, assistante générale : e-mails, synthèses de documents, organisation de la semaine.
 - Hugo, marketing et réseaux sociaux : posts (Facebook, Instagram, LinkedIn), calendrier éditorial, visuels et courtes vidéos générés par IA.
-- Sam, commercial et prospection : séquences de prospection, scripts d'appel, réponses aux objections.
+- Sam, commercial et prospection : séquences de prospection, scripts d'appel, réponses aux objections ; en option, listes de prospects locaux tirées des fiches publiques Google Maps.
 - Inès, SEO et contenus web : articles optimisés, mots-clés, audit de page.
 - Maël, administratif et juridique : modèles de CGV, relances d'impayés, check-list RGPD (modèles à faire valider par un professionnel du droit).
 - Nora, RH et formation : annonces, grilles d'entretien, financements de formation (FAF, OPCO, CPF).
@@ -36,6 +39,7 @@ ${GRILLE_CONTRATS}
 - CDD = mensuel sans engagement, résiliable à tout moment. CDI = engagement d'un an réglé en une fois, 12 mois pour le prix de 10.
 - Avenants modifiables à tout moment :
 ${AVENANTS}
+- Option Prospection de Sam, hors contrat : ${OPTION_PROSPECTION}. Sam cherche des entreprises locales sur Google Maps (nom, activité, adresse, téléphone, site, note) ; un contact = une fiche trouvée, décomptée d'un solde prépayé qui se reporte de mois en mois. Paiement en ligne depuis l'espace, en une fois, sans abonnement. ${PROSPECTION.offertsStage} contacts offerts en Stage, une seule fois.
 - Parcours d'intégration (facultatif) : ${eur(INTEGRATION_HT)} HT une fois, une demi-journée avec un formateur qui branche les outils et forme l'équipe, finançable par l'OPCO.
 - Le Temps plein est le contrat le plus choisi ; recommande le plus petit contrat qui couvre le besoin réel du prospect.`;
 

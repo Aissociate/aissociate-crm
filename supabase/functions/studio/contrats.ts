@@ -135,6 +135,10 @@ export function droits(ch: Choix) {
 export const BADGE_DECOUVERTE_JOURS = 7;
 export const BADGES_DECOUVERTE = 1;
 
+// Option Prospection de Sam (prospection_option.ts) : contacts prépayés, hors contrat et hors avenants.
+// Valeurs par défaut du pack (réglables dans studio_config) et cadeau du Stage ; reprises par le site et les CGV.
+export const PROSPECTION = { prix: 15, contacts: 1000, offertsStage: 10 };
+
 /** Ce qu'il faut de l'espace pour compter ses badges (studio_workspaces). */
 export type EspaceBadges = { contrat?: string | null; connecteurs_max?: number | null; created_at?: string | null };
 
