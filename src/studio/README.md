@@ -263,6 +263,9 @@ n'a aucune politique côté client ; seul le SHA-256 du jeton est stocké.
   quelles que soient ses zones) ; un moyen de paiement est requis au 3e compte et pour envoyer depuis Gmail ou IMAP ;
 - Google Drive est connecté en `drive.file` : les agents ne voient que les documents qu'ils créent et ceux que le
   client choisit (bouton « Choisir des fichiers Drive », sélecteur hébergé par Zernio). OneDrive est lisible en entier ;
+- agenda : sans réglage, les agents lisent et créent dans l'agenda principal du compte. Le bouton « Choisir les
+  agendas » (table `studio_agendas`, `agendas.ts`) permet d'en consulter plusieurs (secondaires, partagés ; 10 au
+  plus, un appel Zernio par agenda) et de fixer celui des nouveaux rendez-vous. Un seul compte par espace sert d'agenda ;
 - une boîte sert au courrier individuel : le même contenu vers plus de 50 personnes en une heure met la boîte
   en pause. Les mailings partent donc à 45 par heure au plus, et sous un plafond quotidien par fournisseur
   (Gmail 180, Google Workspace 450, Microsoft 900, IMAP 180 ; remis à zéro à minuit UTC).

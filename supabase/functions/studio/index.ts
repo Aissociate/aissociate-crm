@@ -18,6 +18,7 @@
 //   media_statut {id} | medias (galerie des visuels et vidéos prêts)
 //   entete | entete_update {entete} | entete_logo {fichier base64, type} ou {supprimer:true}   (papier à en-tête)
 //   bureau_etat | bureau_connecter {quoi: google|microsoft|email, reconnecter?} | bureau_deconnecter {compte_id}
+//   agendas_etat {compte_id} | agendas_enregistrer {compte_id, lus: [id], creation: id|null} ou {compte_id, principal_seul:true}
 //   drive_choisir {compte_id} | connexion_invitation {cible?, email?}   (messagerie, agenda, fichiers via Zernio)
 // Public : invitation_ouvrir {jeton}                → lien Zernio pour l'espace de l'invitation
 //   connecteurs | connecteur_enregistrer {type, infos, secret?, accord} | connecteur_supprimer {type}
@@ -82,6 +83,7 @@ import { connecteursActifs, enregistrerConnecteur, listerConnecteurs } from "./c
 import * as veille from "./veille.ts";
 import * as mailing from "./mailing.ts";
 import * as bureau from "./bureau.ts";
+import * as agendas from "./agendas.ts";
 import { creerInvitation, ouvrirInvitation } from "./invitations.ts";
 import { egaliteSure } from "./taches.ts";
 import { deciderLivrable, depenseJour, etatEspace, garde, journaliser, lireJournal, listerLivrables, modifierLivrable, provisionner, motDePasseProvisoire, soumettreLivrable, soumettreOnboarding, suspendre, verifierJournal } from "./gouvernance.ts";
@@ -678,8 +680,43 @@ Deno.serve(async (req: Request) => {
       case "bureau_deconnecter": {
         if (s.user.role !== "proprietaire") return json({ error: "Réservé au propriétaire de l'espace" }, 403);
         const b = await bureau.deconnecterBoite(s.ws.id, String(body.compte_id ?? ""));
+        await agendas.oublierReglage(sb, s.ws.id, b.id).catch(() => undefined);
         await journaliser(sb, { wsId: s.ws.id, acteur: `client:${s.user.email}`, action: "connexion_retiree", detail: { integration: `zernio:${b.fournisseur}`, compte: b.adresse || b.nom } });
         return json(await etatConnexions(s.ws.id));
+      }
+
+      // Agendas du compte (principal, secondaires, partagés) et choix enregistré pour les agents.
+      case "agendas_etat": {
+        const compteId = String(body.compte_id ?? "");
+        try {
+          const [disponibles, reglage] = await Promise.all([bureau.listerAgendas(s.ws.id, compteId), agendas.lireReglage(sb, s.ws.id, compteId)]);
+          return json({ disponibles, reglage, max: agendas.AGENDAS_MAX });
+        } catch (e) {
+          return json({ error: bureau.messageErreur(e) }, 400);
+        }
+      }
+
+      case "agendas_enregistrer": {
+        if (s.user.role !== "proprietaire") return json({ error: "Réservé au propriétaire de l'espace" }, 403);
+        const compteId = String(body.compte_id ?? "");
+        let disponibles: bureau.Agenda[];
+        try { disponibles = await bureau.listerAgendas(s.ws.id, compteId); }
+        catch (e) { return json({ error: bureau.messageErreur(e) }, 400); }
+        // « principal_seul » : retour au comportement d'origine (aucun réglage).
+        if (body.principal_seul === true) {
+          await agendas.oublierReglage(sb, s.ws.id, compteId);
+          await journaliser(sb, { wsId: s.ws.id, acteur: `client:${s.user.email}`, action: "agendas_choisis", detail: { compte: compteId, agendas: ["agenda principal seul"] } });
+          return json({ disponibles, reglage: null, max: agendas.AGENDAS_MAX });
+        }
+        const reglage = agendas.normaliser(disponibles, body.lus, body.creation);
+        if ("erreur" in reglage) return json({ error: reglage.erreur }, 400);
+        const r = await agendas.enregistrerReglage(sb, s.ws.id, compteId, reglage, `client:${s.user.email}`);
+        if ("erreur" in r) return json({ error: r.erreur }, 500);
+        await journaliser(sb, {
+          wsId: s.ws.id, acteur: `client:${s.user.email}`, action: "agendas_choisis",
+          detail: { compte: compteId, agendas: reglage.lus.map((a) => a.nom), creation: reglage.lus.find((a) => a.id === reglage.creation)?.nom ?? "agenda principal" },
+        });
+        return json({ disponibles, reglage, max: agendas.AGENDAS_MAX });
       }
 
       case "drive_choisir": {
