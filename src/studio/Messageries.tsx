@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, FolderOpen, Loader2, Plus, RefreshCw, Unplug } from 'lucide-react';
 import { AgentsConnecteur, cleZernio } from './AccesAgents';
+import { AgendasCompte } from './Agendas';
 import { useStudio } from './StudioApp';
 import { appel } from './api';
 import { Bouton, cx } from './composants';
@@ -145,6 +146,9 @@ export function ComptesMessagerie({ m, quoi }: { m: Messageries; quoi: Quoi }) {
               {m.enCours === `drive:${b.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />}
               Choisir des fichiers Drive
             </button>
+          )}
+          {b.fournisseur !== 'imap' && b.zones.includes('calendar') && proprietaire && !b.a_reconnecter && (
+            <AgendasCompte compteId={b.id} nom={b.adresse || b.nom} />
           )}
           {b.a_reconnecter && proprietaire && (
             <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-xs text-amber-800">Vos agents n'ont plus accès à ce compte. Cliquez sur « Reconnecter ».</p>

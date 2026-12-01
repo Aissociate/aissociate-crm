@@ -15,6 +15,7 @@ import { journaliserEmail } from "../_shared/journal_email.ts";
 import { espacesOrganisme } from "./qualiopi.ts";
 import { nomDocument, refLivrable } from "./liaison.ts";
 import * as agenda from "./agenda.ts";
+import * as agendas from "./agendas.ts";
 import { adressesValides } from "./agenda.ts";
 import * as bureau from "./bureau.ts";
 import * as zernio from "./zernio.ts";
@@ -53,7 +54,7 @@ export type ActionLivrable =
   | { type: "gmail_envoyer"; a: string[]; cc?: string[]; objet: string; corps: string; reponse_a_id?: string | null; compte_id?: string | null; pieces?: PieceStockee[] }
   // Fichier transmis tel quel (fichiers.ts) déposé dans Google Drive ou OneDrive.
   | { type: "drive_deposer_fichier"; titre: string; piece: PieceStockee; dossier_id?: string | null; compte_id?: string | null }
-  | { type: "agenda_creer"; titre: string; debut: string; fin: string; lieu?: string | null; description?: string | null; participants?: string[]; compte_id?: string | null }
+  | { type: "agenda_creer"; titre: string; debut: string; fin: string; lieu?: string | null; description?: string | null; participants?: string[]; compte_id?: string | null; agenda_id?: string | null; agenda_nom?: string | null }
   | { type: "reseaux_publier"; texte: string; comptes: { id: string; reseau: zernio.Reseau; nom: string }[]; medias?: string[]; programme?: string | null;
       /** Visuels et vidéos créés dans le Studio : montrés dans la décision, publiés par lien signé au « VALIDÉ ». */
       visuels?: { id: string; type: "image" | "video" }[] }
@@ -113,6 +114,7 @@ export function apercuAction(a: ActionLivrable): string {
     const lisible = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} à ${d.slice(11, 16)}`;
     return [
       `**Quand :** le ${lisible(a.debut)} → ${a.fin.slice(0, 10) === a.debut.slice(0, 10) ? a.fin.slice(11, 16) : lisible(a.fin)} (heure de La Réunion)`,
+      a.agenda_nom ? `**Agenda :** ${a.agenda_nom}` : "",
       a.lieu ? `**Lieu :** ${a.lieu}` : "", a.participants?.length ? `**Invités :** ${a.participants.join(", ")}` : "",
       a.description ? `\n${a.description}` : "",
     ].filter(Boolean).join("  \n");
@@ -233,7 +235,7 @@ const DEFINITIONS_AGENDA: DefinitionOutil[] = [
     type: "function", function: {
       name: "agenda_lister",
       description: "Liste les rendez-vous de l'agenda de l'entreprise sur une période (dates AAAA-MM-JJ, heure de La Réunion). Sans dates : les 14 prochains jours.",
-      parameters: { type: "object", properties: { du: { type: "string" }, au: { type: "string" } } },
+      parameters: { type: "object", properties: { du: { type: "string" }, au: { type: "string" }, agenda: { type: "string", description: "Facultatif : nom d'un seul agenda à consulter, quand la consigne en liste plusieurs" } } },
     },
   },
   {
@@ -249,6 +251,7 @@ const DEFINITIONS_AGENDA: DefinitionOutil[] = [
           lieu: { type: "string" },
           description: { type: "string" },
           participants: { type: "string", description: "E-mails des invités, séparés par des virgules (facultatif)" },
+          agenda: { type: "string", description: "Facultatif : nom de l'agenda où créer le rendez-vous, quand la consigne en liste plusieurs" },
         },
         required: ["titre", "debut", "fin"],
       },
@@ -294,9 +297,9 @@ const CONSIGNE_CALENDRIER = `## Outils : calendrier de l'espace (aucun agenda n'
 - calendrier_lister : consulte ce qui est déjà prévu (rappels, routines, publications programmées) avant de proposer une date.
 - Pour un vrai rendez-vous avec invitations, le dirigeant doit connecter son agenda (Réglages et connecteurs).`;
 
-const CONSIGNE_AGENDA = `## Outils : agenda de l'entreprise
+const consigneAgenda = (r: agendas.Reglage | null) => [`## Outils : agenda de l'entreprise
 - agenda_lister : consulte les rendez-vous et les disponibilités (heure de La Réunion).
-- agenda_proposer_rdv : prépare un rendez-vous. Il n'est créé, et les invitations envoyées, qu'après validation du propriétaire : dis-le clairement, avec la référence renvoyée.`;
+- agenda_proposer_rdv : prépare un rendez-vous. Il n'est créé, et les invitations envoyées, qu'après validation du propriétaire : dis-le clairement, avec la référence renvoyée.`, agendas.consigneAgendas(r)].filter(Boolean).join("\n");
 const DEFINITIONS_RESEAUX: DefinitionOutil[] = [
   {
     type: "function", function: {
@@ -893,6 +896,8 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
   const boiteMail = bureau.boitePour(boites, "email"), boiteAgenda = bureau.boitePour(boites, "calendar");
   const boiteFichiers = bureau.boitePour(boites, "files");
   const mail = Boolean(boiteMail), cal = Boolean(boiteAgenda), fichiers = Boolean(boiteFichiers);
+  // Agendas choisis du compte (agendas.ts) ; aucun réglage : l'agenda principal seul.
+  const reglageAgenda = boiteAgenda ? await agendas.lireReglage(ctx.sb, ctx.wsId, boiteAgenda.id).catch(() => null) : null;
   const [lesDossiers, nbParDossier] = await Promise.all([dossiers.listerDossiers(ctx.sb, ctx.wsId), dossiers.comptes(ctx.sb, ctx.wsId)]);
   const index = (docs ?? []).map((d) => String(d.titre) + (d.dossier_id ? ` [dossier : ${dossiers.cheminDe(lesDossiers, d.dossier_id)}]` : ""));
   const arbre = dossiers.arbreTexte(lesDossiers, nbParDossier);
@@ -976,7 +981,7 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
     ],
     consigne: [
       consigneBase(index, arbre), CONSIGNE_DOCUMENT, CONSIGNE_ARTICLE, CONSIGNE_WEB, CONSIGNE_AJOUT_FLUX, aVeille && CONSIGNE_VEILLE, boiteFichiers && consigneFichiers(boiteFichiers), boiteMail && consigneMail(boiteMail), mail && CONSIGNE_MAILING,
-      cal ? CONSIGNE_AGENDA : CONSIGNE_CALENDRIER, reseaux && consigneReseaux(comptesReseaux), apps.consigneApps(comptesApps),
+      cal ? consigneAgenda(reglageAgenda) : CONSIGNE_CALENDRIER, reseaux && consigneReseaux(comptesReseaux), apps.consigneApps(comptesApps),
       ctx.equipe?.length && routineChat.CONSIGNE_ROUTINE,
       prospects && CONSIGNE_PROSPECTION,
       mcpClient.consigneMcp(serveursMcp),
@@ -1434,8 +1439,15 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
           return await proposer(titreAction(action), apercuAction(action), action, `L'envoi de l'e-mail « ${objet} »`);
         }
         if (nom === "agenda_lister") {
-          const r = await bureau.listerRdv(boiteAgenda!.id, a.du, a.au);
-          return { resultat: JSON.stringify(r), libelle: "Consultation de l'agenda" };
+          let vises = reglageAgenda?.lus;
+          if (String(a.agenda ?? "").trim()) {
+            const un = reglageAgenda ? agendas.agendaNomme(reglageAgenda, a.agenda) : null;
+            if (!un) return { resultat: reglageAgenda ? `Agenda « ${a.agenda} » inconnu. Agendas consultés : ${reglageAgenda.lus.map((x) => `« ${x.nom} »`).join(", ")}.` : "Un seul agenda est utilisé dans cet espace : ne précise pas d'agenda.", libelle: "Agenda inconnu" };
+            vises = [un];
+          }
+          const { rdv, illisibles } = await bureau.listerRdv(boiteAgenda!.id, a.du, a.au, vises);
+          const alerte = illisibles.length ? `\n(Agendas illisibles en ce moment, à signaler au dirigeant : ${illisibles.join(", ")}. Leurs rendez-vous manquent ci-dessus.)` : "";
+          return { resultat: JSON.stringify(rdv) + alerte, libelle: vises?.length === 1 ? `Consultation de l'agenda « ${vises[0].nom} »` : vises?.length ? `Consultation de ${vises.length} agendas` : "Consultation de l'agenda" };
         }
         if (nom === "agenda_proposer_rdv") {
           const debut = agenda.dateHeure(a.debut), fin = agenda.dateHeure(a.fin);
@@ -1443,7 +1455,12 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
           const participants = a.participants ? adressesValides(a.participants) : [];
           if (!titre || !debut || !fin || fin <= debut) return { resultat: "Titre, début et fin (AAAA-MM-JJTHH:MM, fin après le début) requis.", libelle: "Rendez-vous non préparé" };
           if (participants === null) return { resultat: "Adresse e-mail d'un participant invalide.", libelle: "Rendez-vous non préparé" };
-          const action: ActionLivrable = { type: "agenda_creer", titre, debut, fin, lieu: a.lieu || null, description: a.description || null, participants, compte_id: boiteAgenda!.id };
+          const ou = agendas.agendaDeCreation(reglageAgenda, a.agenda);
+          if ("erreur" in ou) return { resultat: ou.erreur, libelle: "Rendez-vous non préparé" };
+          const action: ActionLivrable = {
+            type: "agenda_creer", titre, debut, fin, lieu: a.lieu || null, description: a.description || null, participants, compte_id: boiteAgenda!.id,
+            ...(ou.agenda ? { agenda_id: ou.agenda.id, agenda_nom: ou.agenda.nom } : {}),
+          };
           return await proposer(titreAction(action), apercuAction(action), action, `La création du rendez-vous « ${titre} »`);
         }
         if (nom === "fichiers_rechercher" || nom === "fichiers_lister") {
@@ -1574,7 +1591,7 @@ export async function executerAction(sb: SupabaseClient, wsId: string, action: A
           }
           return { ok: true, id: r.id, lien: r.lien };
         }
-        const r = await bureau.creerRdv(wsId, compteId, action);
+        const r = await bureau.creerRdv(wsId, compteId, action, action.agenda_id);
         return { ok: true, id: r.id, lien: r.lien };
       } catch (e) {
         return { ok: false, erreur: bureau.messageErreur(e) };

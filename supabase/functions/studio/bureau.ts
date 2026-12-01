@@ -161,10 +161,34 @@ export function markdownVersHtml(md: string): string {
   return `<html><head><meta charset="utf-8"></head><body>${out.join("")}</body></html>`;
 }
 
-/** Corps d'un événement Zernio (heure de La Réunion). */
-export function corpsEvenement(compteId: string, r: Rdv) {
+/** Un agenda du compte connecté (Google : principal, secondaires, partagés). */
+export type Agenda = { id: string; nom: string; principal: boolean; lecture_seule: boolean };
+
+/** Agenda Zernio → agenda du compte (null sans identifiant). */
+export function versAgenda(c: Record<string, unknown>): Agenda | null {
+  const id = String(c.id ?? "").trim();
+  if (!id) return null;
+  return { id, nom: String(c.name || (c.primary ? "Agenda principal" : id)).slice(0, 120), principal: Boolean(c.primary), lecture_seule: Boolean(c.readOnly) };
+}
+
+type RdvLu = { id: string; titre: string; debut: string; fin: string; lieu: string; participants: string[]; lien: string; agenda?: string };
+
+/** Rendez-vous de plusieurs agendas : sans doublon (même rendez-vous partagé), par ordre de début. */
+export function fusionnerRdv(listes: RdvLu[][]): RdvLu[] {
+  const vus = new Set<string>();
+  return listes.flat().filter((r) => {
+    const cle = `${r.titre}|${r.debut}|${r.fin}`;
+    if (vus.has(cle)) return false;
+    vus.add(cle);
+    return true;
+  }).sort((x, y) => (Date.parse(x.debut) || 0) - (Date.parse(y.debut) || 0));
+}
+
+/** Corps d'un événement Zernio (heure de La Réunion). Sans `agendaId` : l'agenda principal. */
+export function corpsEvenement(compteId: string, r: Rdv, agendaId?: string | null) {
   return {
     accountId: compteId,
+    ...(agendaId ? { calendarId: agendaId } : {}),
     title: r.titre.slice(0, 300),
     start: `${r.debut}+04:00`, end: `${r.fin}+04:00`, timezone: FUSEAU,
     ...(r.lieu ? { location: r.lieu.slice(0, 300) } : {}),
@@ -312,21 +336,45 @@ export function plafondJour(b: Pick<Boite, "fournisseur" | "adresse">): number {
 
 // ─── Agenda ─────────────────────────────────────────────────────────────────
 
-export async function listerRdv(compteId: string, du?: string | null, au?: string | null) {
-  const { min, max } = periode(du, au);
+/** Agendas visibles par le compte connecté (de CET espace) : principal, secondaires, partagés. */
+export async function listerAgendas(wsId: string, compteId: string): Promise<Agenda[]> {
+  const b = await boiteDeLEspace(wsId, compteId);
+  if (!b.zones.includes("calendar")) throw new Error("Ce compte n'a pas d'agenda : reconnectez-le en acceptant l'accès à l'agenda.");
+  const { data } = await appel<{ data: Record<string, unknown>[] }>(`/calendar/calendars?accountId=${enc(compteId)}`);
+  return (data.data ?? []).filter((c) => !c.accountId || String(c.accountId) === compteId)
+    .map(versAgenda).filter((a): a is Agenda => a !== null)
+    .sort((x, y) => Number(y.principal) - Number(x.principal) || x.nom.localeCompare(y.nom, "fr"));
+}
+
+async function rdvDUnAgenda(compteId: string, min: string, max: string, agenda?: { id: string; nom: string }): Promise<RdvLu[]> {
   const q = new URLSearchParams({ accountId: compteId, from: min, to: max, timezone: FUSEAU, expandRecurring: "true", limit: "50" });
+  if (agenda) q.set("calendarId", agenda.id);
   const { data } = await appel<{ data: Record<string, unknown>[] }>(`/calendar/events?${q}`);
   return (data.data ?? []).filter((e) => e.status !== "cancelled").map((e) => ({
     id: String(e.id), titre: String(e.title || "(sans titre)"), debut: String(e.start ?? ""), fin: String(e.end ?? ""),
     lieu: String(e.location ?? ""), participants: Array.isArray(e.participants) ? (e.participants as Adresse[]).map((p) => p?.email ?? "").filter(Boolean) : [],
-    lien: String(e.htmlLink ?? ""),
+    lien: String(e.htmlLink ?? ""), ...(agenda ? { agenda: agenda.nom } : {}),
   }));
 }
 
-export async function creerRdv(wsId: string, compteId: string, r: Rdv): Promise<{ id: string; lien: string | null }> {
+/**
+ * Rendez-vous d'une période. Sans `agendas` : l'agenda principal (comportement d'origine).
+ * Avec : un appel par agenda choisi, résultats fusionnés et étiquetés du nom de l'agenda ;
+ * un agenda devenu illisible (supprimé, partage retiré) est signalé sans bloquer les autres.
+ */
+export async function listerRdv(compteId: string, du?: string | null, au?: string | null, agendas?: { id: string; nom: string }[]): Promise<{ rdv: RdvLu[]; illisibles: string[] }> {
+  const { min, max } = periode(du, au);
+  if (!agendas?.length) return { rdv: await rdvDUnAgenda(compteId, min, max), illisibles: [] };
+  const lus = await Promise.allSettled(agendas.map((a) => rdvDUnAgenda(compteId, min, max, a)));
+  const ok = lus.filter((r): r is PromiseFulfilledResult<RdvLu[]> => r.status === "fulfilled");
+  if (!ok.length) throw (lus[0] as PromiseRejectedResult).reason;
+  return { rdv: fusionnerRdv(ok.map((r) => r.value)), illisibles: agendas.filter((_, i) => lus[i].status === "rejected").map((a) => a.nom) };
+}
+
+export async function creerRdv(wsId: string, compteId: string, r: Rdv, agendaId?: string | null): Promise<{ id: string; lien: string | null }> {
   await boiteDeLEspace(wsId, compteId);
   const { data } = await appel<{ data: { id: string; htmlLink?: string | null } }>("/calendar/events", {
-    method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(corpsEvenement(compteId, r)),
+    method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(corpsEvenement(compteId, r, agendaId)),
   });
   return { id: data.data.id, lien: data.data.htmlLink ?? null };
 }

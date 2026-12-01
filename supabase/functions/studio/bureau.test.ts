@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  boitePour, corpsEvenement, corpsLisible, erreurBloquante, markdownVersHtml, messageErreur, nomFichier,
+  boitePour, corpsEvenement, corpsLisible, erreurBloquante, fusionnerRdv, markdownVersHtml, versAgenda, messageErreur, nomFichier,
   parametresRecherche, plafondJour, typeLecture, versBoite, type Boite,
 } from './bureau';
 import { adressesValides, dateHeure, periode } from './agenda';
@@ -100,5 +100,23 @@ describe('agenda', () => {
       accountId: 'acc', title: 'RDV', start: '2026-11-20T14:30:00+04:00', end: '2026-11-20T15:00:00+04:00',
       timezone: 'Indian/Reunion', participants: [{ email: 'a@x.fr' }],
     });
+  });
+  it('vise un agenda précis seulement quand il est donné', () => {
+    const r = { titre: 'RDV', debut: '2026-11-20T14:30:00', fin: '2026-11-20T15:00:00' };
+    expect(corpsEvenement('acc', r, 'cal-formations')).toMatchObject({ accountId: 'acc', calendarId: 'cal-formations' });
+    expect(corpsEvenement('acc', r, null)).not.toHaveProperty('calendarId');
+  });
+  it('lit un agenda Zernio', () => {
+    expect(versAgenda({ id: 'c1', name: 'Formations', primary: false, readOnly: true })).toEqual({ id: 'c1', nom: 'Formations', principal: false, lecture_seule: true });
+    expect(versAgenda({ id: 'primary', primary: true })).toMatchObject({ nom: 'Agenda principal', principal: true, lecture_seule: false });
+    expect(versAgenda({ name: 'sans id' })).toBeNull();
+  });
+  it('fusionne les rendez-vous de plusieurs agendas, sans doublon, par ordre de début', () => {
+    const r = (id: string, titre: string, debut: string, agenda: string) => ({ id, titre, debut, fin: debut, lieu: '', participants: [], lien: '', agenda });
+    const f = fusionnerRdv([
+      [r('1', 'Point client', '2026-12-03T10:00:00+04:00', 'Principal'), r('2', 'Session', '2026-12-02T09:00:00+04:00', 'Principal')],
+      [r('9', 'Session', '2026-12-02T09:00:00+04:00', 'Formations'), r('3', 'Jury', '2026-12-02T14:00:00+04:00', 'Formations')],
+    ]);
+    expect(f.map((x) => `${x.titre}@${x.agenda}`)).toEqual(['Session@Principal', 'Jury@Formations', 'Point client@Principal']);
   });
 });
