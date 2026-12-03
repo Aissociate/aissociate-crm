@@ -1,15 +1,16 @@
-// Boutons « Word », « PDF » et « Excel » sous une réponse d'agent ou un contenu gardé.
-// « Excel » n'apparaît que si le contenu comporte au moins un tableau.
+// Boutons « Word », « PDF », « Excel » et « CSV » sous une réponse d'agent ou un contenu gardé.
+// « Excel » et « CSV » n'apparaissent que si le contenu comporte au moins un tableau.
 import { useMemo, useState } from 'react';
 import { FileDown, Loader2 } from 'lucide-react';
-import { aTableaux, exporterExcel, exporterPdf, exporterWord, type Source } from './exports';
+import { aTableaux, exporterCsv, exporterExcel, exporterPdf, exporterWord, type Source } from './exports';
 import { cx } from './composants';
 
-type Format = 'word' | 'pdf' | 'excel';
+type Format = 'word' | 'pdf' | 'excel' | 'csv';
 const EXPORTS: Record<Format, { lancer: (s: Source) => Promise<void>; titre: string }> = {
   word: { lancer: exporterWord, titre: 'Télécharger en Word (.docx), avec votre papier à en-tête' },
   pdf: { lancer: exporterPdf, titre: 'Enregistrer en PDF, avec votre papier à en-tête' },
   excel: { lancer: exporterExcel, titre: 'Télécharger les tableaux en Excel (.xlsx), une feuille par tableau' },
+  csv: { lancer: exporterCsv, titre: "Télécharger les tableaux en CSV (s'ouvre dans Excel, s'importe dans vos logiciels), un fichier par tableau" },
 };
 
 export default function BoutonsExport({ source, className }: { source: Source; className?: string }) {
@@ -37,6 +38,7 @@ export default function BoutonsExport({ source, className }: { source: Source; c
       {bouton('word', 'Word')}
       {bouton('pdf', 'PDF')}
       {tableaux && bouton('excel', 'Excel')}
+      {tableaux && bouton('csv', 'CSV')}
       {erreur && <span className="text-xs text-red-600" role="alert">{erreur}</span>}
     </span>
   );

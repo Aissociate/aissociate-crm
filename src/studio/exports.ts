@@ -2,7 +2,7 @@
 // Liaison navigateur de exportDoc.ts (pur) : lecture de l'en-tête, logo, téléchargement.
 import { appel, extraireRelais, type EnteteComplete } from './api';
 import { sansMarqueursMedia } from './marqueursMedia';
-import { construireDocx, documentHtml, documentWordHtml, feuillesExcel, nomFichier, type DocExport, type Logo, type Nommage } from './exportDoc';
+import { construireDocx, csvDe, documentHtml, documentWordHtml, feuillesExcel, nomFichier, type DocExport, type Logo, type Nommage } from './exportDoc';
 import { htmlSur } from './htmlSur';
 
 // Même approche que l'extraction PDF du CRM : bibliothèque chargée au premier clic
@@ -92,6 +92,25 @@ export async function exporterExcel(s: Source): Promise<void> {
   a.download = nomFichier(nommage(s), 'xlsx');
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+/**
+ * Fichiers CSV : un par tableau de la réponse (le format n'a pas de feuilles). Point-virgule et
+ * marque UTF-8 en tête, pour qu'Excel l'ouvre d'un double-clic avec les accents et les colonnes.
+ */
+export async function exporterCsv(s: Source): Promise<void> {
+  const feuilles = feuillesExcel(contenuExporte(s.contenu));
+  if (!feuilles.length) throw new Error('Aucun tableau à exporter.');
+  const nom = nomFichier(nommage(s), 'csv');
+  for (const [k, f] of feuilles.entries()) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿', csvDe(f)], { type: 'text/csv;charset=utf-8' }));
+    a.download = feuilles.length > 1 ? nom.replace(/\.csv$/, `-${k + 1}.csv`) : nom;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    // Plusieurs fichiers : un court délai, sinon le navigateur n'en garde qu'un.
+    if (k < feuilles.length - 1) await new Promise((ok) => setTimeout(ok, 300));
+  }
 }
 
 /**

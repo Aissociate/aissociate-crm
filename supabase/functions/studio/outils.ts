@@ -467,6 +467,7 @@ export function consigneBase(index: string[], arbre: string[] = []): string {
     "- Quand l'utilisateur te donne une méthode, des règles ou une façon de faire réutilisable, ou te demande de « retenir » quelque chose, enregistre-la avec competence_enregistrer et signale-le en une ligne. Ne l'utilise pas pour une information ponctuelle.",
     arbre.length ? `Dossiers de l'espace (nombre d'éléments) :\n${arbre.slice(0, 60).map((c) => `- ${c}`).join("\n")}` : "Aucun dossier pour l'instant.",
     "- Range ce que tu produis : note_enregistrer (avec dossier) pour garder une synthèse ou des informations utiles plus tard, ranger pour classer une ressource, un livrable (référence L-…) ou un visuel. Réutilise les dossiers existants avant d'en créer ; noms courts et clairs (ex. « Clients/Dupont », « Marketing/Campagne janvier »). Pour lire une ressource, donne son titre exact, sans la mention [dossier : …].",
+    "- Fichier Excel ou CSV demandé (liste, export, tableau de suivi, fichier à importer dans un logiciel) : réponds par un tableau Markdown complet, une ligne par enregistrement, une seule valeur par cellule, sans ligne de total mêlée aux données. L'utilisateur le télécharge avec les boutons « Excel » et « CSV » placés sous ta réponse : dis-le en une ligne. Ne dis jamais que tu ne peux pas produire de fichier Excel ou CSV, et n'écris pas le CSV en texte brut dans ta réponse.",
   ].filter(Boolean).join("\n");
 }
 

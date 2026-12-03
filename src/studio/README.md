@@ -160,6 +160,12 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
   feuille par tableau (nommée d'après le titre qui le précède), les nombres à la française deviennent de vrais nombres
   (euros et pourcentages gardent leur format), les téléphones, codes postaux et SIRET restent en texte. SheetJS
   (`xlsx@0.18.5`) est chargé au premier clic depuis esm.sh. Pas de papier à en-tête ; les documents HTML n'ont pas ce bouton.
+- **CSV** : même condition que « Excel » (au moins un tableau). Un fichier par tableau (suffixe `-1`, `-2`… s'il y en a
+  plusieurs), au format qu'Excel ouvre en français : point-virgule, UTF-8 avec marque d'ordre, virgule décimale sans
+  séparateur de milliers. Un texte qui ressemble à une formule (`=`, `@`, `+`/`-` suivi de lettres) est précédé d'une
+  apostrophe. Limite du format : Excel retire le zéro initial d'un code tout en chiffres (« 01000 ») à l'ouverture d'un
+  CSV ; pour ces colonnes, préférer le `.xlsx`. La consigne des outils de base (`consigneBase`) dit aux agents de
+  répondre par un tableau quand on leur demande un fichier Excel ou CSV.
 - Papier à en-tête : « Mon entreprise » › Papier à en-tête (coordonnées et logo). Les données sont en base dans
   `studio_workspaces.entete` et `logo_chemin` (migration `20261112120000`). Le logo est rangé dans le bucket
   `studio-medias`, en PNG, JPEG ou WebP (pas de SVG), 500 Ko au maximum.
