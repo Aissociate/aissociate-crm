@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   boitePour, corpsEvenement, corpsLisible, erreurBloquante, fusionnerRdv, markdownVersHtml, versAgenda, messageErreur, nomFichier,
-  parametresRecherche, plafondJour, typeLecture, versBoite, type Boite,
+  parametresRecherche, piecesRecues, plafondJour, typeLecture, versBoite, type Boite,
 } from './bureau';
 import { adressesValides, dateHeure, periode } from './agenda';
 
@@ -49,6 +49,22 @@ describe('bureau — e-mails', () => {
       accountId: 'acc', limit: '25', searchQueryNative: 'is:unread', from: 'a@x.fr', unread: 'true', after: '2026-11-10T00:00:00.000Z',
     });
     expect(parametresRecherche('acc', {}).get('limit')).toBe('10');
+  });
+  it('ne cherche que les e-mails avec pièce jointe quand on le demande', () => {
+    expect(parametresRecherche('acc', { avec_piece: true, objet: 'facture' }).get('hasAttachment')).toBe('true');
+    expect(parametresRecherche('acc', { objet: 'facture' }).has('hasAttachment')).toBe(false);
+  });
+  it('liste les pièces jointes sans les images de signature', () => {
+    expect(piecesRecues([
+      { id: 'p1', filename: 'Facture 2026-12.pdf', contentType: 'application/pdf; name=x', size: 48211, isInline: false },
+      { id: 'p2', filename: 'logo.png', contentType: 'image/png', size: 900, isInline: true, contentId: 'logo' },
+      { id: 'p3', contentType: 'application/pdf', isInline: true },
+      { filename: 'sans id.pdf' }, null,
+    ])).toEqual([
+      { id: 'p1', nom: 'Facture 2026-12.pdf', type: 'application/pdf', taille: 48211 },
+      { id: 'p3', nom: 'pièce jointe', type: 'application/pdf', taille: 0 },
+    ]);
+    expect(piecesRecues(undefined)).toEqual([]);
   });
   it('lit le texte nettoyé, sinon le texte, sinon le HTML', () => {
     expect(corpsLisible({ clean: { text: ' Merci ' }, text: 'Merci\n> cité' })).toBe('Merci');

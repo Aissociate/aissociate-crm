@@ -23,6 +23,18 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-factures-pieces-jointes',
+    date: '2026-12-07',
+    titre: 'Vos agents lisent les factures reçues par e-mail',
+    texte: [
+      "Un agent relié à votre messagerie peut maintenant ouvrir les pièces jointes des e-mails reçus : factures, devis, relevés, bons de commande, en PDF, Word, Excel ou CSV. Jusqu'ici, il voyait seulement qu'un e-mail avait une pièce jointe.",
+      "Demandez par exemple : « liste les factures reçues ce mois-ci avec leur montant et leur échéance ». L'agent retrouve les e-mails concernés, lit chaque facture et vous rend un tableau, que vous pouvez récupérer en Excel.",
+      "Une facture scannée ou photographiée n'a pas de texte à lire : l'agent vous le signale au lieu de deviner un montant. Et si une demande est trop large pour être traitée d'un coup, il vous dit ce qu'il a déjà fait et vous propose de continuer.",
+    ],
+    lien: { to: '/studio/equipe', label: 'Demander à un agent' },
+    demande: true,
+  },
+  {
     id: '2026-12-fichiers-tableur',
     date: '2026-12-07',
     titre: 'Vos agents fabriquent de vrais fichiers Excel et CSV',
