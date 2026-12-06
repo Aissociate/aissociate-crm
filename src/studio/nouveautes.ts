@@ -23,6 +23,18 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-fichiers-tableur',
+    date: '2026-12-07',
+    titre: 'Vos agents fabriquent de vrais fichiers Excel et CSV',
+    texte: [
+      "Jusqu'ici, un agent vous donnait un tableau à télécharger vous-même. Il peut maintenant fabriquer le fichier Excel ou CSV, le ranger dans « Mes ressources », puis vous proposer de l'envoyer en pièce jointe d'un e-mail ou de le déposer dans votre Google Drive ou votre OneDrive.",
+      "Demandez-le simplement : « fais-moi le suivi des mails de la semaine en Excel et dépose-le dans le Drive ». L'envoi et le dépôt attendent votre accord, comme d'habitude.",
+      "Pour compléter un tableau qui existe déjà dans votre Drive, l'agent le lit, ajoute les lignes et dépose une nouvelle version à côté : le fichier d'origine n'est pas modifié.",
+    ],
+    lien: { to: '/studio/equipe', label: 'Demander un fichier à un agent' },
+    demande: true,
+  },
+  {
     id: '2026-12-mode-autonome',
     date: '2026-12-07',
     titre: 'Mode autonome : choisissez ce que vos agents font sans vous demander',

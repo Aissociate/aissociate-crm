@@ -30,6 +30,7 @@ import * as apps from "./applications_outils.ts";
 import { colonneSensibleAbsente, detecterSensible, type Sensible } from "./sensible.ts";
 import * as fichiersBruts from "./fichiers.ts";
 import type { PieceStockee } from "./fichiers.ts";
+import * as tableur from "./tableur.ts";
 import { completerReferences, dureeLien, marqueurMedia, separerMedias } from "./pouvoirs.ts";
 import * as routineChat from "./routine_outil.ts";
 import type { ActionRoutine } from "./routine_outil.ts";
@@ -405,6 +406,22 @@ const DEFINITIONS_BASE: DefinitionOutil[] = [
   },
   {
     type: "function", function: {
+      name: "tableur_creer",
+      description: "Fabrique un vrai fichier Excel (.xlsx) ou CSV à partir d'un tableau Markdown et le range dans « Mes ressources ». À utiliser quand le fichier doit partir quelque part : pièce jointe d'un e-mail (pieces_jointes de mail_proposer_envoi) ou dépôt dans Google Drive / OneDrive (fichiers_deposer), en reprenant le titre renvoyé. Excel : une feuille par tableau, nommée d'après le titre Markdown (## …) placé au-dessus. CSV : un seul tableau.",
+      parameters: {
+        type: "object",
+        properties: {
+          titre: { type: "string", description: "Nom du fichier, sans extension (ex. « Suivi des mails - décembre 2026 »)" },
+          tableau: { type: "string", description: "Tableau(x) Markdown complet(s) : ligne d'en-têtes, ligne de tirets, une ligne par enregistrement, une seule valeur par cellule, sans ligne de total mêlée aux données" },
+          format: { type: "string", enum: ["xlsx", "csv"], description: "xlsx (Excel, par défaut) ou csv (import dans un logiciel)" },
+          dossier: { type: "string", description: "Dossier de rangement dans les ressources (facultatif, ex. « Exports »)" },
+        },
+        required: ["titre", "tableau"],
+      },
+    },
+  },
+  {
+    type: "function", function: {
       name: "competence_enregistrer",
       description: "Enregistre (ou met à jour) une fiche de compétence dans les Notes de l'entreprise : une méthode, une procédure ou des règles réutilisables pour les prochaines missions. Contenu en Markdown : quand l'utiliser, étapes, règles, exemple.",
       parameters: {
@@ -471,6 +488,7 @@ export function consigneBase(index: string[], arbre: string[] = []): string {
     arbre.length ? `Dossiers de l'espace (nombre d'éléments) :\n${arbre.slice(0, 60).map((c) => `- ${c}`).join("\n")}` : "Aucun dossier pour l'instant.",
     "- Range ce que tu produis : note_enregistrer (avec dossier) pour garder une synthèse ou des informations utiles plus tard, ranger pour classer une ressource, un livrable (référence L-…) ou un visuel. Réutilise les dossiers existants avant d'en créer ; noms courts et clairs (ex. « Clients/Dupont », « Marketing/Campagne janvier »). Pour lire une ressource, donne son titre exact, sans la mention [dossier : …].",
     "- Fichier Excel ou CSV demandé (liste, export, tableau de suivi, fichier à importer dans un logiciel) : réponds par un tableau Markdown complet, une ligne par enregistrement, une seule valeur par cellule, sans ligne de total mêlée aux données. L'utilisateur le télécharge avec les boutons « Excel » et « CSV » placés sous ta réponse : dis-le en une ligne. Ne dis jamais que tu ne peux pas produire de fichier Excel ou CSV, et n'écris pas le CSV en texte brut dans ta réponse.",
+    "- Si ce fichier doit être envoyé par e-mail ou déposé dans Google Drive / OneDrive, fabrique-le d'abord avec tableur_creer (même tableau Markdown), puis donne le titre renvoyé à pieces_jointes (mail_proposer_envoi) ou à fichiers_deposer. Pour compléter un fichier Excel ou CSV existant : lis-le, reconstitue le tableau entier avec les ajouts, puis fabrique un nouveau fichier ; l'original n'est pas modifié, dis-le.",
   ].filter(Boolean).join("\n");
 }
 
@@ -536,7 +554,8 @@ const DEFINITIONS_FICHIERS: DefinitionOutil[] = [
 export const consigneFichiers = (b: bureau.Boite) => `## Outils : ${b.fournisseur === "google" ? "Google Drive" : "OneDrive"} de l'entreprise
 - fichiers_rechercher, fichiers_lister, fichiers_lire : pour retrouver et lire des documents. Utilise-les dès que la demande porte sur un document existant, au lieu de demander à l'utilisateur de le coller.
 - fichiers_creer_document : pour déposer un document. Il n'est créé qu'après validation du propriétaire : dis-le clairement dans ta réponse, avec la référence renvoyée par l'outil.
-- fichiers_deposer : pour déposer tel quel un fichier transmis par le client (même validation).
+- fichiers_deposer : pour déposer tel quel un fichier transmis par le client, ou un fichier Excel / CSV que tu viens de fabriquer avec tableur_creer (même validation).
+- Mettre à jour un tableur existant : tu ne peux pas écrire dans le fichier d'origine. Lis-le (fichiers_lire), fabrique la version complétée avec tableur_creer, puis propose de la déposer avec fichiers_deposer : c'est un nouveau fichier à côté de l'original. Dis-le clairement.
 ${b.fournisseur === "google" ? "- Sur Google Drive, tu ne vois que les fichiers créés par tes soins ou choisis par l'entreprise (Connecteurs › Google › « Choisir des fichiers Drive ») : si un document manque, dis-le simplement.\n" : ""}Tu ne peux ni modifier, ni déplacer, ni supprimer, ni partager un fichier existant. Cite le nom des fichiers consultés.`;
 
 const DEFINITIONS_DOCUMENT: DefinitionOutil[] = [
@@ -741,7 +760,7 @@ type Ctx = {
 export type CarnetEssai = { propositions: { agent: string; titre: string; apercu: string }[] };
 
 /** Outils qui écrivent dans l'espace : sans effet en mode essai. */
-const ESSAI_SANS_ECRITURE = new Set(["rappel_programmer", "note_enregistrer", "competence_enregistrer", "ranger", "veille_ajouter_flux", "document_modifier"]);
+const ESSAI_SANS_ECRITURE = new Set(["rappel_programmer", "note_enregistrer", "competence_enregistrer", "ranger", "veille_ajouter_flux", "document_modifier", "tableur_creer"]);
 export type Outils = {
   definitions: DefinitionOutil[];
   consigne: string;
@@ -1142,6 +1161,55 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
           await journaliser(ctx.sb, { wsId: ctx.wsId, acteur: ctx.acteur, agentId: ctx.agentId, action: "note_enregistree", detail: { titre, dossier: d.chemin, mise_a_jour: Boolean(existe) } });
           const ou = d.chemin ? `dans le dossier « ${d.chemin} »` : "à la racine des ressources";
           return { resultat: `Note « ${titre} » ${existe ? "mise à jour" : "enregistrée"} ${ou} (rubrique Ressources).${sensible ? ` Attention : ${avisSensible(sensible)}` : ""}`, libelle: `Note ${existe ? "mise à jour" : "enregistrée"} : « ${titre.slice(0, 60)} »` };
+        }
+        if (nom === "tableur_creer") {
+          const d = tableur.preparer({ titre: a.titre, tableau: a.tableau, format: a.format });
+          if (!d.ok) return { resultat: `Fichier non créé : ${d.erreur}`, libelle: "Fichier non créé" };
+          let octets: Uint8Array;
+          if (d.format === "csv") octets = tableur.octetsCsv(d.feuilles[0]);
+          else {
+            const XLSX = await import("npm:xlsx@0.18.5");
+            const classeur = XLSX.utils.book_new();
+            for (const f of d.feuilles) {
+              const feuille = XLSX.utils.aoa_to_sheet(f.lignes.map((l) => l.map((c) =>
+                typeof c === "object" ? { t: "n", v: c.v, z: c.z } : c)));
+              const largeur = Math.max(...f.lignes.map((l) => l.length));
+              feuille["!cols"] = Array.from({ length: largeur }, (_, k) => ({
+                wch: Math.min(60, Math.max(8, ...f.lignes.slice(0, 200).map((l) => { const c = l[k]; return String(typeof c === "object" ? c.v : c ?? "").length + 2; }))),
+              }));
+              XLSX.utils.book_append_sheet(classeur, feuille, f.nom);
+            }
+            octets = new Uint8Array(XLSX.write(classeur, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+          }
+          if (octets.length > fichiersBruts.TAILLE_MAX) return { resultat: `Fichier non créé : il dépasse ${fichiersBruts.tailleLisible(fichiersBruts.TAILLE_MAX)}.`, libelle: "Fichier non créé" };
+          const mime = tableur.MIMES[d.format];
+          const chemin = fichiersBruts.cheminFichier(ctx.wsId, crypto.randomUUID(), d.nom);
+          const stock = ctx.sb.storage.from("studio-medias");
+          const { error: eStock } = await stock.upload(chemin, octets, { contentType: mime, upsert: false });
+          if (eStock) return { resultat: `Fichier non créé (stockage : ${eStock.message}). Dis-le, et donne le tableau dans ta réponse.`, libelle: "Fichier non créé" };
+          // Titre unique dans l'espace : c'est par lui que le fichier est ensuite joint ou déposé.
+          const { data: memes } = await ctx.sb.from("studio_documents").select("titre").eq("workspace_id", ctx.wsId)
+            .like("titre", `${d.nom.replace(/\.[^.]+$/, "").replace(/[%_\\]/g, "")}%`).limit(200);
+          const pris = new Set((memes ?? []).map((x) => String(x.titre)));
+          let titre = d.nom;
+          for (let i = 2; pris.has(titre); i++) titre = d.nom.replace(/(\.[^.]+)$/, ` (${i})$1`);
+          const dos = await dossierPour(a.dossier);
+          const { error } = await ctx.sb.from("studio_documents").insert({
+            workspace_id: ctx.wsId, titre, type: "fichier", format: d.format, taille: octets.length,
+            contenu: fichiersBruts.contenuFichier({ nom: titre, chemin, mime, taille: octets.length }), created_by: ctx.userId ?? null, dossier_id: dos.id,
+          });
+          if (error) {
+            await stock.remove([chemin]).catch(() => undefined);
+            return { resultat: `Fichier non créé : ${error.message}`, libelle: "Fichier non créé" };
+          }
+          await journaliser(ctx.sb, { wsId: ctx.wsId, acteur: ctx.acteur, agentId: ctx.agentId, action: "tableur_cree", detail: { titre, format: d.format, lignes: d.lignes, feuilles: d.feuilles.length, taille: octets.length } });
+          const suite = boiteFichiers
+            ? `Pour l'envoyer par e-mail, donne ce titre exact dans pieces_jointes ; pour le déposer dans ${boiteFichiers.fournisseur === "google" ? "Google Drive" : "OneDrive"}, appelle fichiers_deposer avec ce titre.`
+            : "Pour l'envoyer par e-mail, donne ce titre exact dans pieces_jointes. Aucun espace de fichiers (Google Drive, OneDrive) n'est connecté : pas de dépôt possible, dis-le si on te le demande.";
+          return {
+            resultat: `Fichier « ${titre} » créé (${d.lignes} ligne${d.lignes > 1 ? "s" : ""}, ${fichiersBruts.tailleLisible(octets.length)}) et rangé dans « Mes ressources »${dos.chemin ? `, dossier « ${dos.chemin} »` : ""}. ${suite} Rien n'est encore envoyé ni déposé.`,
+            libelle: `Fichier créé : « ${titre.slice(0, 60)} »`,
+          };
         }
         if (nom === "dossiers_lister") {
           const chemin = String(a.chemin ?? "").trim();
