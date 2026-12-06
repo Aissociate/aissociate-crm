@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from 'react-router-dom';
 import {
   FileSignature, FileText, Sparkles, Plus, Loader as Loader2, ClipboardCheck, Send, Copy, Check,
-  FolderCheck, ExternalLink, RefreshCw, MessageSquareHeart, CalendarClock, GraduationCap, PenLine, X, ChevronDown,
+  FolderCheck, ExternalLink, RefreshCw, MessageSquareHeart, CalendarClock, GraduationCap, PenLine, X, ChevronDown, FileCheck2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,6 +15,7 @@ import { FileLink } from '@/components/FileUpload';
 import AddToDossierButton from '@/components/AddToDossierButton';
 import ComposeMessageModal, { type ComposeInitial } from '@/components/ComposeMessageModal';
 import ConventionPositionnementModal, { type StagiaireDossier } from '@/components/ConventionPositionnementModal';
+import AttestationFifplModal from '@/components/dossier/AttestationFifplModal';
 import { formatDate, formatMoney, fullName, cn } from '@/lib/utils';
 import { copyToBucket, type Bucket } from '@/lib/storage';
 import OngletCalendrier from '@/components/dossier/OngletCalendrier';
@@ -24,7 +25,7 @@ import {
 import type {
   Dossier, Contact, DossierPiece, Formation, PlanFormation, PlanPdf, Positionnement as Pos,
   PositionnementLien, SessionFormation, SessionParticipant, QualiopiDossierDoc, QualiopiModeleDoc,
-  Evaluation, EvaluationLien, Devis,
+  Evaluation, EvaluationLien, Devis, Financeur,
 } from '@/lib/database.types';
 
 /**
@@ -84,9 +85,12 @@ const AGEFICE: { kind: 'demande' | 'emargement' | 'attestation'; label: string; 
 const PIECE_POUR: Record<string, string> = {
   plan: 'Programme de formation', convention: 'Convention / contrat de formation',
   ...Object.fromEntries(AGEFICE.map((a) => [a.kind, a.piece])),
+  // FIF PL : même pièce de fin de parcours que l'attestation AGEFICE.
+  attestation_fifpl: "Attestation d'assiduité",
 };
 const LIBELLE_KIND: Record<string, string> = {
   plan: 'Plan', convention: 'Convention', demande: 'Demande AGEFICE', emargement: 'Émargement', attestation: 'Attestation',
+  attestation_fifpl: 'Attestation FIF PL',
 };
 
 /** Module du catalogue { titre, contenu } en ligne de plan « Titre — contenu ». */
@@ -116,6 +120,7 @@ export default function OngletParcours({
   const contacts = useCollection<Contact>('contacts');
   const tousDossiers = useCollection<Dossier>('dossiers');
   const modeles = useCollection<QualiopiModeleDoc>('qualiopi_modeles_doc');
+  const financeurs = useCollection<Financeur>('financeurs');
 
   const [plans, setPlans] = useState<PlanFormation[]>([]);
   const [pdfs, setPdfs] = useState<PlanPdf[]>([]);
@@ -129,6 +134,7 @@ export default function OngletParcours({
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [conventionOpen, setConventionOpen] = useState(false);
+  const [fifplOpen, setFifplOpen] = useState(false);
   const [planAgefice, setPlanAgefice] = useState('');
   // `table` : le lien envoyé (positionnement ou évaluation) passe à « envoyé » au retour.
   const [mail, setMail] = useState<{ initial: ComposeInitial; lienId: string; table: 'positionnement_liens' | 'evaluation_liens' } | null>(null);
@@ -205,7 +211,9 @@ export default function OngletParcours({
       if (piece?.fichier_url) return null;
       if (piece && piece.updated_at > pdf.created_at) return null;
       return { pdf, piece, libelle: PIECE_POUR[kind] };
-    }).filter((x): x is NonNullable<typeof x> => x !== null);
+    }).filter((x): x is NonNullable<typeof x> => x !== null)
+      // Deux natures visant la même pièce (attestations AGEFICE et FIF PL) : seule la plus récente est rangée.
+      .filter((x, _i, a) => !a.some((y) => y !== x && y.libelle === x.libelle && y.pdf.created_at > x.pdf.created_at));
     if (!aRanger.length) return;
     aRanger.forEach((x) => rangement.current.add(x.pdf.id));
     void (async () => {
@@ -347,6 +355,10 @@ export default function OngletParcours({
     setInfo('Document produit.');
   });
 
+  // ── FIF PL ─────────────────────────────────────────────────────────────────
+  const financeur = financeurs.data.find((f) => f.id === dossier.financeur_id) ?? null;
+  const estFifpl = !!financeur && /fif\s*-?\s*pl/i.test(`${financeur.code} ${financeur.nom}`);
+
   // ── Qualiopi ───────────────────────────────────────────────────────────────
   const modelTypes = new Set(modeles.data.filter((m) => m.actif && m.fichier_url).map((m) => m.type_doc));
   const genererQualiopi = (d: QualiopiDossierDoc) => appeler(`q-${d.id}`, async () => {
@@ -465,7 +477,7 @@ export default function OngletParcours({
       : (dossier.formation_id || plans.length || positionnements.length || conventions.length) ? 'en_cours' : 'a_faire',
     sessionFinie ? 'fait' : sessionsInscrit.length ? 'en_cours' : 'a_faire',
     evaluations.some((e) => e.type === 'chaud') && pieceDeposee("Attestation d'assiduité") ? 'fait'
-      : (liensEval.length || evaluations.length || pdfsDe('attestation').length) ? 'en_cours' : 'a_faire',
+      : (liensEval.length || evaluations.length || pdfsDe('attestation').length || pdfsDe('attestation_fifpl').length) ? 'en_cours' : 'a_faire',
   ];
   const courante = etats.findIndex((e) => e !== 'fait') + 1; // 0 = tout est fait
   const estOuverte = (n: number) => (ouvertes ? ouvertes.has(n) : n === courante);
@@ -498,6 +510,28 @@ export default function OngletParcours({
       </div>
     );
   };
+
+  const blocFifpl = (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-medium text-fg">
+          <FolderCheck className="h-4 w-4 text-muted" /> Attestation de présence et de règlement (FIF PL)
+          {estFifpl && <Badge tone="info">Financeur du dossier</Badge>}
+        </p>
+        <Button variant={estFifpl ? 'primary' : 'secondary'} onClick={() => setFifplOpen(true)} disabled={!!busy || plans.length === 0}
+          title={plans.length === 0 ? "Créez d'abord le plan individuel (étape Montage)" : 'Formulaire officiel du FIF PL, pré-rempli depuis le dossier'}>
+          <FileCheck2 className="h-4 w-4" /> Préparer l'attestation
+        </Button>
+      </div>
+      <p className="mb-2 text-xs text-muted">
+        Formulaire officiel du FIF PL, pré-rempli depuis le dossier (émargement, sessions, facture). L'IA peut proposer les
+        champs ; chacun reste modifiable avant la production du PDF.
+      </p>
+      {pdfsDe('attestation_fifpl').length > 0
+        ? <ul className="space-y-1.5">{pdfsDe('attestation_fifpl').map(ligneDoc)}</ul>
+        : <p className="text-xs text-muted">Pas encore produite.</p>}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -745,7 +779,9 @@ export default function OngletParcours({
       {/* ── 4. Clôture ── */}
       <Etape n={4} titre="Clôture" etat={etats[3]} ouvert={estOuverte(4)} onToggle={() => basculer(4)}
         resume={`${evaluations.length} évaluation(s) reçue(s) · attestation ${pieceDeposee("Attestation d'assiduité") ? 'déposée' : 'à produire'}`}>
+        {estFifpl && blocFifpl}
         {boutonAgefice('attestation')}
+        {!estFifpl && blocFifpl}
         <div>
           {/* Évaluations à chaud / à froid */}
           <div>
@@ -809,6 +845,12 @@ export default function OngletParcours({
         positionnements={reponsesGroupe}
         onLie={() => void charger()}
         contacts={contacts.data} dossiers={tousDossiers.data} sessions={toutesSessions.data}
+      />
+
+      <AttestationFifplModal
+        open={fifplOpen} onClose={() => setFifplOpen(false)}
+        dossierId={dossier.id} planId={planAgefice || null} userId={userId}
+        onDone={(message) => { setInfo(message); void charger(); }}
       />
 
       <ComposeMessageModal
