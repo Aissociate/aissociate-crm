@@ -112,7 +112,7 @@ const segment = (t: string, max: number) => t.normalize('NFD').replace(/[̀-ͯ]/
  * Nom d'un document produit : Agent-Titre-Réf-vN (« Hugo-Posts-reseaux-sociaux-L-88e7c4db-v2.pdf »).
  * Sans livrable derrière (réponse, rapport), la date remplace la référence et la version.
  */
-export function nomFichier(n: Nommage | string, ext: 'docx' | 'pdf' | 'doc' | 'xlsx'): string {
+export function nomFichier(n: Nommage | string, ext: 'docx' | 'pdf' | 'doc' | 'xlsx' | 'csv'): string {
   const { titre, agent, id, version, date } = typeof n === 'string' ? { titre: n } as Nommage : n;
   const parties = [agent ? segment(agent, 20) : '', segment(titre, 60) || 'Document'];
   if (id) parties.push(`L-${id.replace(/-/g, '').slice(0, 8).toLowerCase()}`, `v${Math.max(1, version ?? 1)}`);
@@ -165,6 +165,33 @@ export function feuillesExcel(contenu: string): Feuille[] {
     feuilles.push({ nom, lignes: [b.tete.map(texteDe), ...b.rangs.map((r) => r.map((c) => celluleExcel(texteDe(c))))] });
   }
   return feuilles;
+}
+
+// ── CSV : un fichier par tableau, au format qu'Excel ouvre en français ──────
+
+/**
+ * Cellule d'un CSV français : virgule décimale, sans séparateur de milliers (Excel y voit un
+ * nombre), unité gardée (« 1250,50 € », « 12,5% »). Un texte qui ressemble à une formule
+ * (« =… », « @… », ou « + » / « - » suivi de lettres) est précédé d'une apostrophe : les
+ * tableaux reprennent souvent des données de tiers (fiches de prospects, e-mails reçus).
+ */
+export function celluleCsv(c: Cellule): string {
+  let t: string;
+  if (typeof c === 'number') t = String(c).replace('.', ',');
+  else if (typeof c === 'object') {
+    const dec = /\.(0+)/.exec(c.z)?.[1].length ?? 0;
+    t = c.z.includes('%') ? `${(c.v * 100).toFixed(dec).replace('.', ',')}%` : `${c.v.toFixed(dec).replace('.', ',')} €`;
+  } else {
+    t = c.replace(/\r?\n/g, ' ');
+    if (/^[=@\t]/.test(t) || /^[+-].*[A-Za-z(]/.test(t)) t = `'${t}`;
+  }
+  return /[;"]|^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
+/** Contenu d'un fichier CSV : point-virgule, fins de ligne Windows, lignes complétées à la largeur du tableau. */
+export function csvDe(f: Feuille): string {
+  const largeur = Math.max(...f.lignes.map((l) => l.length));
+  return f.lignes.map((l) => Array.from({ length: largeur }, (_, k) => celluleCsv(l[k] ?? '')).join(';')).join('\r\n') + '\r\n';
 }
 
 // ── PDF : document HTML imprimable (le navigateur produit le PDF) ──────────

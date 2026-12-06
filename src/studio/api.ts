@@ -48,12 +48,16 @@ export type Ressource = {
   sensible?: 'rib' | 'identite' | 'paie' | 'securite_sociale' | null;
 };
 export type Me = {
-  user: { id: string; email: string; prenom: string | null; nom: string | null; role: 'proprietaire' | 'membre'; doit_changer: boolean; cgv_a_accepter?: boolean; tutoriel_vu?: boolean | null };
+  user: { id: string; email: string; prenom: string | null; nom: string | null; role: 'proprietaire' | 'membre'; doit_changer: boolean; cgv_a_accepter?: boolean; tutoriel_vu?: boolean | null;
+    /** Dernière nouveauté vue (nouveautes.ts) ; null = aucune, absent = le serveur ne le sait pas encore. */
+    nouveaute_vue?: string | null };
   /** Essai gratuit en cours ou terminé (null : espace hors essai ou abonnement payé). */
   essai?: { fin: string; jours_restants: number; termine: boolean } | null;
   /** Stage : badge d'accès offert la première semaine (null hors Stage). */
   badge_decouverte?: { fin: string; jours_restants: number; termine: boolean } | null;
-  workspace: { id: string; nom: string; offre: string; quota_messages_mois: number | null; contexte_entreprise: string; expire_le: string | null; suspendu?: boolean };
+  workspace: { id: string; nom: string; offre: string; quota_messages_mois: number | null; contexte_entreprise: string; expire_le: string | null; suspendu?: boolean;
+    /** Au moins une action part sans validation (Réglages › Autonomie). */
+    autonomie_active?: boolean };
   agents: Agent[];
   stats: {
     demandes_mois: number; quota_mois: number | null; reponses_mois: number;

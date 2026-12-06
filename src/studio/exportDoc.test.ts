@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyserEnLigne, analyserMarkdown, celluleExcel, documentHtml, feuillesExcel, lignesEntete, nomFichier } from './exportDoc';
+import { analyserEnLigne, analyserMarkdown, celluleCsv, celluleExcel, csvDe, documentHtml, feuillesExcel, lignesEntete, nomFichier } from './exportDoc';
 
 describe('exports Word / PDF du Studio', () => {
   it('découpe une réponse Markdown en blocs', () => {
@@ -47,6 +47,20 @@ describe('exports Word / PDF du Studio', () => {
     expect(celluleExcel('01000')).toBe('01000');
     expect(celluleExcel('12345678901234')).toBe('12345678901234');
     expect(celluleExcel('12/11/2026')).toBe('12/11/2026');
+  });
+
+  it('écrit un CSV français : point-virgule, virgule décimale, guillemets doublés', () => {
+    const [f] = feuillesExcel('| Nom | Montant | Part | Note |\n|---|---|---|---|\n| Dupont; SARL | 1 250,50 € | 12,5 % | dit "ok" |\n| Sud | 1 234 |');
+    expect(csvDe(f)).toBe('Nom;Montant;Part;Note\r\n"Dupont; SARL";1250,50 €;12,5%;"dit ""ok"""\r\nSud;1234;;\r\n');
+  });
+
+  it('neutralise les formules sans toucher aux téléphones ni aux nombres négatifs', () => {
+    expect(celluleCsv('=HYPERLINK("http://x")')).toBe(`"'=HYPERLINK(""http://x"")"`);
+    expect(celluleCsv('@SUM(A1)')).toBe("'@SUM(A1)");
+    expect(celluleCsv('+cmd|x')).toBe("'+cmd|x");
+    expect(celluleCsv('+262 692 12 34 56')).toBe('+262 692 12 34 56');
+    expect(celluleCsv(-3.5)).toBe('-3,5');
+    expect(celluleCsv('0692 12 34 56')).toBe('0692 12 34 56');
   });
 
   it('nomme un livrable Agent-Titre-Réf-vN', () => {

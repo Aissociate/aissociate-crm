@@ -124,7 +124,7 @@ function ChampMission({ c, valeur, onChange, facultatif }: { c: Champ; valeur: s
 }
 
 function Mission({ agent, pouvoir }: { agent: Agent; pouvoir: SuperPouvoir }) {
-  const { gerer, rafraichir } = useStudio();
+  const { gerer, rafraichir, me: moi } = useStudio();
   const guide = guider(pouvoir);
   const [valeurs, setValeurs] = useState(() => valeursInitiales(pouvoir));
   const [envoi, setEnvoi] = useState(false);
@@ -166,7 +166,7 @@ function Mission({ agent, pouvoir }: { agent: Agent; pouvoir: SuperPouvoir }) {
         <p className="text-base">
           {pouvoir.media
             ? `Vous n'avez rien à surveiller : ${pouvoir.media === 'video' ? 'la vidéo' : 'le visuel'} apparaîtra dans « Mes documents », onglet Contenus, d'ici quelques minutes.`
-            : "Vous n'avez rien à surveiller : le résultat arrivera dans « Aujourd'hui », prêt à valider. Rien ne part sans votre accord."}
+            : `Vous n'avez rien à surveiller : le résultat arrivera dans « Aujourd'hui », prêt à valider. ${moi.workspace.autonomie_active ? 'Seules les actions que vous avez rendues autonomes partent sans attendre.' : 'Rien ne part sans votre accord.'}`}
         </p>
         <div className="flex flex-wrap gap-2.5">
           <Link to={pouvoir.media ? '/studio/documents/contenus' : '/studio'} className="inline-flex min-h-[48px] items-center rounded-xl bg-[#17120E] px-5 text-base font-semibold text-white hover:bg-[#2E261F]">

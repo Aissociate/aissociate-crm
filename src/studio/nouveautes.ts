@@ -1,0 +1,108 @@
+// Nouveautés du Studio, lues par le client dans « Nouveautés » (pages/Nouveautes.tsx).
+//
+// RÈGLE : toute évolution du Studio visible par le client ajoute une entrée EN TÊTE de
+// cette liste, dans le même changement que la fonctionnalité (elle part donc en ligne
+// avec elle). Écrire pour un dirigeant, pas pour un développeur : ce qui change pour lui,
+// puis comment s'en servir. Pas de nom de fichier, de table ni de sigle technique.
+// Un correctif invisible ou un changement interne n'a pas d'entrée.
+
+export type Nouveaute = {
+  /** Identifiant stable, jamais réutilisé : c'est lui qui mémorise « vu jusqu'ici ». */
+  id: string;
+  /** Jour de mise en ligne, AAAA-MM-JJ. */
+  date: string;
+  titre: string;
+  /** Explication, un paragraphe par élément. */
+  texte: string[];
+  /** Page du Studio où essayer la nouveauté. */
+  lien?: { to: string; label: string };
+  /** Vrai quand l'évolution répond à une demande remontée par des clients. */
+  demande?: boolean;
+};
+
+/** De la plus récente à la plus ancienne. */
+export const NOUVEAUTES: Nouveaute[] = [
+  {
+    id: '2026-12-mode-autonome',
+    date: '2026-12-07',
+    titre: 'Mode autonome : choisissez ce que vos agents font sans vous demander',
+    texte: [
+      "Jusqu'ici, chaque e-mail, publication ou document attendait votre clic sur « Valider ». Vous pouvez maintenant rendre certaines actions autonomes, une par une : créer un document dans votre Drive, poser un rendez-vous sans invité, vous écrire, répondre à un e-mail, publier sur vos réseaux… Tout est éteint par défaut.",
+      "Dans « Réglages et connecteurs », onglet « Autonomie », activez les actions de votre choix, pour toute l'équipe ou pour certains agents seulement, et fixez un nombre d'actions par jour. Les mailings, les e-mails avec pièce jointe et tout ce qui touche à un virement ou à un IBAN restent toujours soumis à votre accord, comme le travail des routines.",
+      "Autre nouveauté : quand un agent vous a préparé un envoi dans une conversation, répondre « c'est ok, envoie » le valide, sans chercher le bouton. Chaque action faite ainsi reste visible dans « Tous les livrables » et dans le journal.",
+    ],
+    lien: { to: '/studio/reglages/autonomie', label: "Régler l'autonomie" },
+    demande: true,
+  },
+  {
+    id: '2026-12-export-csv',
+    date: '2026-12-04',
+    titre: 'Vos tableaux en fichier CSV',
+    texte: [
+      "Quand un agent vous répond par un tableau (liste de prospects, budget, planning…), un bouton « CSV » s'ajoute à côté de « Word », « PDF » et « Excel ». Le fichier s'ouvre directement dans Excel en français et s'importe dans la plupart des logiciels.",
+      "S'il y a plusieurs tableaux, vous recevez un fichier par tableau. Pour des colonnes de codes postaux ou de numéros commençant par zéro, préférez le bouton « Excel », qui garde le zéro.",
+    ],
+    lien: { to: '/studio/aujourdhui/livrables', label: 'Voir mes livrables' },
+    demande: true,
+  },
+  {
+    id: '2026-12-plusieurs-agendas',
+    date: '2026-12-02',
+    titre: 'Plusieurs agendas pour un même compte',
+    texte: [
+      "Vos agents ne regardaient que l'agenda principal du compte connecté. Vous pouvez maintenant leur en ouvrir plusieurs : agendas secondaires ou partagés, jusqu'à dix.",
+      "Dans « Réglages et connecteurs », sous votre agenda, cliquez sur « Choisir les agendas » : cochez ceux à consulter et indiquez celui où créer les nouveaux rendez-vous. Un rendez-vous reste soumis à votre accord avant d'être créé.",
+    ],
+    lien: { to: '/studio/reglages', label: 'Choisir mes agendas' },
+  },
+  {
+    id: '2026-12-prospection-email',
+    date: '2026-12-02',
+    titre: "L'e-mail de contact dans les fiches de prospection de Sam",
+    texte: [
+      "Quand Sam recherche des prospects locaux, chaque fiche indique désormais l'e-mail de contact de l'entreprise lorsqu'il est affiché sur son site. Les adresses qui appartiennent à un tiers (prestataire du site, annuaire) sont écartées.",
+      "Ces fiches décrivent des entreprises : rien n'est ajouté à vos contacts de mailing.",
+    ],
+    lien: { to: '/studio/equipe', label: 'Voir mon équipe' },
+  },
+  {
+    id: '2026-11-export-excel',
+    date: '2026-11-30',
+    titre: 'Export Excel et une seule validation par document',
+    texte: [
+      "Un bouton « Excel » apparaît sous toute réponse ou tout livrable qui contient un tableau : une feuille par tableau, avec de vrais nombres pour les montants et les pourcentages.",
+      "Autre changement : quand un agent corrige un document que vous n'avez pas encore validé, il en fait une nouvelle version au lieu d'un second document. Vous ne validez qu'une fois, la dernière version.",
+    ],
+    lien: { to: '/studio/aujourdhui/livrables', label: 'Voir mes livrables' },
+  },
+  {
+    id: '2026-11-calendrier',
+    date: '2026-11-25',
+    titre: 'Un calendrier de ce que prévoit votre équipe',
+    texte: [
+      "L'onglet « Calendrier » d'« Aujourd'hui » montre, sur trente jours, les prochains passages de vos routines, les publications programmées et les rappels.",
+      "Vous pouvez ajouter un rappel vous-même, ou demander à un agent de le noter pour vous (« rappelle-moi de relancer le devis jeudi »). Un rappel n'envoie rien à personne : il s'affiche dans votre calendrier.",
+    ],
+    lien: { to: '/studio/aujourdhui/calendrier', label: 'Ouvrir le calendrier' },
+  },
+];
+
+/** Sans repère (premier passage), on ne présente comme nouvelles que les entrées récentes. */
+export const JOURS_RECENTS = 30;
+
+/**
+ * Nouveautés pas encore vues, de la plus récente à la plus ancienne.
+ * `vue` est l'identifiant de la dernière nouveauté vue : tout ce qui la précède dans la
+ * liste est nouveau. Sans repère, ou si l'entrée a disparu : celles des 30 derniers jours.
+ */
+export function nouveautesNonLues(liste: Nouveaute[], vue: string | null | undefined, aujourdhui: Date): Nouveaute[] {
+  const rang = vue ? liste.findIndex((n) => n.id === vue) : -1;
+  if (rang >= 0) return liste.slice(0, rang);
+  const seuil = new Date(aujourdhui.getTime() - JOURS_RECENTS * 86_400_000).toISOString().slice(0, 10);
+  return liste.filter((n) => n.date >= seuil);
+}
+
+/** « 4 décembre 2026 ». */
+export function dateNouveaute(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
