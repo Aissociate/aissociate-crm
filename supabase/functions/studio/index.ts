@@ -23,6 +23,7 @@
 // Public : invitation_ouvrir {jeton}                → lien Zernio pour l'espace de l'invitation
 //   connecteurs | connecteur_enregistrer {type, infos, secret?, accord} | connecteur_supprimer {type}
 //   calendrier {du?, au?} | rappel_creer {titre, quand, note?} | rappel_fait {id, fait} | rappel_supprimer {id}  (calendrier par défaut, calendrier.ts)
+//   autonomie | autonomie_regler {reglage: {actions, plafond_jour, accord_chat}}  (mode autonome, propriétaire ; autonomie_regles.ts)
 //   acces_connecteurs | acces_connecteur_regler {cle, agents: string[] | null, nom?}  (connecteur réservé à certains agents)
 //   ressources | ressource_add {titre, contenu, type, format?, taille?}
 //   fichier_deposer {jeton, index, total, morceau(base64), nom, type?} → fichier gardé tel quel dans « Mes ressources » (fichiers.ts)
@@ -115,6 +116,8 @@ import * as lots from "./lots.ts";
 import * as mcpClient from "./mcp_client.ts";
 import * as apiClient from "./api_client.ts";
 import * as accesAgents from "./acces.ts";
+import * as autonomie from "./autonomie.ts";
+import { ACTIONS_AUTONOMES, JAMAIS_AUTONOMES, nettoyerReglage, PLAFOND_MAX } from "./autonomie_regles.ts";
 import * as calendrier from "./calendrier.ts";
 import * as fichiers from "./fichiers.ts";
 import { origineSure, etatConnexions, rapportEspace, corsHeaders, json, SESSION_JOURS, ECHECS_MAX, ECHECS_FENETRE_MIN, MODELES_STUDIO, MODELE_DEFAUT, autorise, DOC_MAX, type Piece, type Session, SELECT_WS, versSession, acteurDe, chargerSession } from "./socle.ts";
@@ -570,6 +573,14 @@ Deno.serve(async (req: Request) => {
         await sb.from("studio_users").update({ tutoriel_vu_le: new Date().toISOString() }).eq("id", s.user.id);
         return json({ ok: true });
 
+      // Nouveautés lues jusqu'à cette entrée (identifiant de src/studio/nouveautes.ts) : la pastille du menu s'éteint.
+      case "nouveautes_vues": {
+        const id = String(body.id ?? "");
+        if (!/^[a-z0-9-]{1,80}$/.test(id)) return json({ error: "Identifiant de nouveauté invalide." }, 400);
+        await sb.from("studio_users").update({ nouveaute_vue: id }).eq("id", s.user.id);
+        return json({ ok: true });
+      }
+
       case "logout":
         await sb.from("studio_sessions").delete().eq("id", s.sessionId);
         return json({ ok: true });
@@ -813,6 +824,24 @@ Deno.serve(async (req: Request) => {
       // ── Connecteurs réservés à certains agents (acces.ts) : pas de réglage = toute l'équipe ──
       case "acces_connecteurs":
         return json({ acces: Object.fromEntries(await accesAgents.chargerAcces(sb, s.ws.id)) });
+
+      // Mode autonome (autonomie_regles.ts) : actions que les agents font sans validation, au choix du propriétaire.
+      case "autonomie":
+      case "autonomie_regler": {
+        if (action === "autonomie_regler") {
+          if (s.user.role !== "proprietaire") return json({ error: "Réservé au propriétaire de l'espace" }, 403);
+          const equipeIds = (await agentsDuWorkspace(sb, s.ws)).map((a) => String(a.id));
+          const nouveau = nettoyerReglage(body.reglage, equipeIds);
+          const erreur = await autonomie.enregistrerReglage(sb, s.ws.id, nouveau);
+          if (erreur) return json({ error: "Le mode autonome n'est pas encore disponible sur votre espace." }, 503);
+          await journaliser(sb, {
+            wsId: s.ws.id, acteur: `client:${s.user.email}`, action: "autonomie_reglee",
+            detail: { actions: Object.fromEntries(Object.entries(nouveau.actions).map(([c, a]) => [c, a ?? "toute l'équipe"])), plafond_jour: nouveau.plafond_jour, accord_chat: nouveau.accord_chat },
+          });
+        }
+        const [{ reglage, disponible }, faites] = await Promise.all([autonomie.chargerReglage(sb, s.ws.id), autonomie.faitesAujourdhui(sb, s.ws.id)]);
+        return json({ disponible, reglage, catalogue: ACTIONS_AUTONOMES, jamais: JAMAIS_AUTONOMES, plafond_max: PLAFOND_MAX, faites_aujourdhui: faites });
+      }
 
       case "acces_connecteur_regler": {
         if (s.user.role !== "proprietaire") return json({ error: "Réservé au propriétaire de l'espace" }, 403);

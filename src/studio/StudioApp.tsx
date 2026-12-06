@@ -4,11 +4,12 @@ import {
   createContext, useCallback, useContext, useEffect, useState, lazy, Suspense,
 } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Bug, CircleHelp, Home, Users, FolderOpen, KeyRound, LogOut, Menu, X, Gauge, PauseCircle, AlarmClock, SlidersHorizontal, Workflow } from 'lucide-react';
+import { Bug, CircleHelp, Home, Users, FolderOpen, KeyRound, LogOut, Menu, X, Gauge, PauseCircle, AlarmClock, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 import { BASE, nouvelleAdresse, ongletActif, REDIRECTIONS, sectionDe, SECTIONS, type Section } from './routes';
 import { appel, jeton, majuscule, SessionExpiree, type Me } from './api';
 import { Chargement, cx } from './composants';
 import SignalerBug, { ouvrirSignalement } from './composants/SignalerBug';
+import { useNouveautes } from './useNouveautes';
 import { Logo, LogoEmpile } from '@/components/Logo';
 
 const Connexion = lazy(() => import('./pages/Connexion'));
@@ -26,6 +27,7 @@ const Rapport = lazy(() => import('./pages/Rapport'));
 const ConnecterInvitation = lazy(() => import('./pages/ConnecterInvitation'));
 const Questionnaire = lazy(() => import('./pages/Questionnaire'));
 const Perimetre = lazy(() => import('./pages/Perimetre'));
+const Autonomie = lazy(() => import('./pages/Autonomie'));
 const Contrat = lazy(() => import('./pages/Contrat'));
 const Journal = lazy(() => import('./pages/Journal'));
 const Calendrier = lazy(() => import('./pages/Calendrier'));
@@ -35,6 +37,7 @@ const Routines = lazy(() => import('./pages/Routines'));
 const Routine = lazy(() => import('./pages/Routine'));
 const NouvelleRoutine = lazy(() => import('./pages/NouvelleRoutine'));
 const Veille = lazy(() => import('./pages/Veille'));
+const Nouveautes = lazy(() => import('./pages/Nouveautes'));
 const Contacts = lazy(() => import('./pages/Contacts'));
 const Desinscription = lazy(() => import('./pages/Desinscription'));
 const AccepterCgv = lazy(() => import('./pages/AccepterCgv'));
@@ -85,8 +88,10 @@ const ICONES: Record<Section['id'], typeof Home> = {
 };
 
 /** Entrée du menu : active pour toute adresse de sa section (ses onglets compris). */
-function Lien({ to, label, icon: Icon, actif, pastille, discret }: {
+function Lien({ to, label, icon: Icon, actif, pastille, pastilleLabel, discret }: {
   to: string; label: string; icon: typeof Home; actif: boolean; pastille?: number; discret?: boolean;
+  /** Ce que compte la pastille, lu par les lecteurs d'écran (par défaut : les décisions en attente). */
+  pastilleLabel?: (n: number) => string;
 }) {
   return (
     <Link
@@ -99,7 +104,7 @@ function Lien({ to, label, icon: Icon, actif, pastille, discret }: {
       <Icon className="h-5 w-5 shrink-0" aria-hidden /> <span className="flex-1">{label}</span>
       {pastille ? (
         <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[#EA6A1E] px-1.5 text-[13px] font-bold text-[#17120E]"
-          aria-label={`${pastille} décision${pastille > 1 ? 's' : ''} en attente`}>{pastille}</span>
+          aria-label={pastilleLabel ? pastilleLabel(pastille) : `${pastille} décision${pastille > 1 ? 's' : ''} en attente`}>{pastille}</span>
       ) : null}
     </Link>
   );
@@ -151,6 +156,7 @@ function Coquille() {
   const essaiFini = Boolean(me.essai?.termine);
   const { pathname } = useLocation();
   const courante = sectionDe(pathname)?.id;
+  const nouveautes = useNouveautes();
   const [reglages, ...principales] = [...SECTIONS].reverse();
   const nav = (
     <nav aria-label="Navigation principale" className="flex min-h-full flex-col gap-0.5 px-4 py-6" onClick={() => setOuvert(false)}>
@@ -169,6 +175,11 @@ function Coquille() {
           pastille={s.id === 'aujourdhui' ? me.stats.livrables_a_valider : undefined} />
       ))}
       <div className="mt-auto pt-6">
+        {!essaiFini && (
+          <Lien to={`${BASE}/nouveautes`} label="Nouveautés" icon={Sparkles} actif={pathname.startsWith(`${BASE}/nouveautes`)} discret
+            pastille={nouveautes.nonLues.length || undefined}
+            pastilleLabel={(n) => `${n} nouveauté${n > 1 ? 's' : ''} à découvrir`} />
+        )}
         {!essaiFini && <Lien to={reglages.to} label={reglages.label} icon={ICONES[reglages.id]} actif={courante === reglages.id} discret />}
       </div>
       <div className="mt-2 border-t border-[#E6DCD2] pt-4">
@@ -293,8 +304,10 @@ export default function StudioApp() {
             <Route path="documents" element={<Ressources />} />
             <Route path="documents/contenus" element={<Creations />} />
             <Route path="documents/contacts" element={<Contacts />} />
+            <Route path="nouveautes" element={<Nouveautes />} />
             <Route path="reglages" element={<Connecteurs />} />
             <Route path="reglages/entreprise" element={<Entreprise />} />
+            <Route path="reglages/autonomie" element={<Autonomie />} />
             <Route path="reglages/perimetre" element={<Perimetre />} />
             <Route path="reglages/perimetre/contrat" element={<Contrat />} />
             <Route path="reglages/responsables" element={<Responsables />} />

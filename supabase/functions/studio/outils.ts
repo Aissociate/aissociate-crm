@@ -38,6 +38,9 @@ import type { ActionMcp } from "./mcp_client.ts";
 import * as apiClient from "./api_client.ts";
 import { connexionsSuspendues } from "./connecteurs.ts";
 import * as acces from "./acces.ts";
+import * as autonomie from "./autonomie.ts";
+import { ACTIONS_AUTONOMES, peutAgirSeul } from "./autonomie_regles.ts";
+import { deciderLivrable } from "./livrables.ts";
 import * as calendrier from "./calendrier.ts";
 import type { ActionApi } from "./api_client.ts";
 import { apercuActionQualiopi, modifierActionQualiopi, qualiopiActif, titreActionQualiopi, type ActionQualiopi } from "./qualiopi.ts";
@@ -958,12 +961,49 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
     return r.error && /confie_par/.test(r.error.message) ? await inserer(ligne) : r;
   };
 
+  /**
+   * Mode autonome (autonomie_regles.ts) : si le propriétaire a rendu ce type d'action autonome pour cet agent,
+   * la proposition qui vient d'être enregistrée est validée par la règle et exécutée, par le même chemin que
+   * le clic « Valider ». Seulement dans une conversation ouverte par une personne de l'espace : routines, lots
+   * et missions reçues par e-mail gardent leur validation. null = la proposition attend le propriétaire.
+   */
+  let reglageAutonomie: ReturnType<typeof autonomie.chargerReglage> | null = null;
+  const agirSeul = async (livrableId: string, action: ActionLivrable, quoi: string) => {
+    if (!ctx.acteur.startsWith("client:")) return null;
+    const { reglage, disponible } = await (reglageAutonomie ??= autonomie.chargerReglage(ctx.sb, ctx.wsId));
+    if (!disponible || !Object.keys(reglage.actions).length) return null;
+    const [internes, faites] = await Promise.all([autonomie.adressesInternes(ctx.sb, ctx.wsId), autonomie.faitesAujourdhui(ctx.sb, ctx.wsId)]);
+    const verdict = peutAgirSeul(reglage, action, ctx.agentId, { internes, faitesAujourdhui: faites });
+    if (!verdict.autonome) return null;
+    const regle = ACTIONS_AUTONOMES.find((a) => a.cle === verdict.cle)!;
+    const r = await deciderLivrable(ctx.sb, ctx.wsId, { acteur: `autonome:${ctx.agentId}`, proprietaire: false, regle: verdict.cle },
+      { id: livrableId, statut: "valide", commentaire: `Action autonome : ${regle.label}` },
+      {
+        executer: (a, id) => executerAction(ctx.sb, ctx.wsId, a as ActionLivrable, id),
+        journaliser: (e) => journaliser(ctx.sb, { wsId: ctx.wsId, ...e }),
+      });
+    if ("erreur" in r) return null;
+    const ref = refLivrable(livrableId);
+    if (r.erreur_action) {
+      return {
+        resultat: `Action autonome tentée (référence ${ref}), mais elle a échoué : ${r.erreur_action}. Rien n'est parti. Dis-le simplement au dirigeant : il peut la relancer depuis « Tous les livrables ».`,
+        libelle: `${quoi} (échec)`,
+      };
+    }
+    return {
+      resultat: `C'est fait, sans attendre de validation : le propriétaire a rendu cette action autonome (« ${regle.label} »). Référence ${ref}${r.lien ? `, lien : ${r.lien}` : ""}. Dis au dirigeant que c'est fait ; il le retrouve dans « Tous les livrables » et dans le journal.`,
+      libelle: `${quoi} (fait, action autonome)`,
+    };
+  };
+
   /** Livrable « à valider » portant l'action à exécuter au VALIDÉ. */
   const proposer = async (titre: string, contenu: string, action: ActionLivrable, quoi: string) => {
     const { data: l, error } = await creerLivrable({ titre, contenu, action });
     if (error) return { resultat: `Proposition impossible : ${error.message}`, libelle: `Proposition : ${quoi}` };
     if (ctx.essai) return { resultat: `Mode essai : proposition notée pour le dirigeant (« ${titre} »). Rien n'est soumis ni envoyé.`, libelle: `${quoi} (essai)` };
     await journaliser(ctx.sb, { wsId: ctx.wsId, acteur: ctx.acteur, agentId: ctx.agentId, action: "livrable_soumis", detail: { livrable: l.id, titre } });
+    const seul = await agirSeul(String(l.id), action, quoi).catch(() => null);
+    if (seul) return seul;
     return {
       resultat: `Proposition enregistrée sous la référence ${refLivrable(l.id)}. ${quoi} sera exécuté dès que le propriétaire l'aura validé (rubrique Livrables, ou réponse « VALIDÉ ${refLivrable(l.id)} » par e-mail).`,
       libelle: `${quoi} (à valider)`,

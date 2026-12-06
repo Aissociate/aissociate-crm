@@ -1,6 +1,8 @@
 // Décision sur un livrable : a_valider → valide | refuse → publie.
 // Seul chemin qui exécute une action externe (e-mail, publication, agenda, dépôt) :
-// rien ne part sans une validation enregistrée du propriétaire de l'espace.
+// rien ne part sans une validation enregistrée du propriétaire de l'espace, donnée par lui
+// (clic, « VALIDÉ » par e-mail, accord dans la conversation) ou par une règle d'autonomie
+// qu'il a lui-même activée (autonomie_regles.ts ; décideur « autonome:<agent> »).
 // Module sans dépendance au SDK ni à Deno (testé par vitest) : l'exécution et le
 // journal sont injectés par gouvernance.ts.
 
@@ -84,11 +86,14 @@ export type Decision =
   | { ok: true; execute?: boolean; lien?: string | null; erreur_action?: string };
 
 export async function deciderLivrable(
-  sb: unknown, wsId: string, decideur: { acteur: string; proprietaire: boolean },
+  sb: unknown, wsId: string,
+  /** `regle` : action rendue autonome par le propriétaire (autonomie_regles.ts) ; la décision est prise en son nom par cette règle, validation seulement. */
+  decideur: { acteur: string; proprietaire: boolean; regle?: string },
   body: Record<string, unknown>, deps: Dependances,
 ): Promise<Decision> {
   // Vérifié ici aussi, pas seulement par l'appelant : aucune entrée (chat, e-mail, tâche) n'y échappe.
-  if (!decideur.proprietaire) return { erreur: "Seul le propriétaire de l'espace valide les livrables.", statut: 403 };
+  const parRegle = Boolean(decideur.regle) && decideur.acteur.startsWith("autonome:") && body.statut === "valide";
+  if (!decideur.proprietaire && !parRegle) return { erreur: "Seul le propriétaire de l'espace valide les livrables.", statut: 403 };
   const db = sb as Db;
   const statut = String(body.statut ?? "");
   const { data: l } = await db.from("studio_livrables").select("id, statut, titre, agent_id, action")
@@ -115,7 +120,7 @@ export async function deciderLivrable(
   if (!pris?.length) return { erreur: "Ce livrable vient d'être traité : rechargez la page.", statut: 409 };
   await deps.journaliser({
     acteur: decideur.acteur, agentId, action: `livrable_${statut}`,
-    detail: { livrable: id, titre: l.titre, commentaire, ...(raison ? { raison } : {}) },
+    detail: { livrable: id, titre: l.titre, commentaire, ...(raison ? { raison } : {}), ...(parRegle ? { regle: decideur.regle } : {}) },
   });
 
   // Livrable porteur d'une action (ex. créer un document dans le Drive) : le « VALIDÉ »

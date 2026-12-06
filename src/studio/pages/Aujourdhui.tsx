@@ -11,6 +11,7 @@ import EditeurDocument from '../EditeurDocument';
 import { heureLisible, jourLisible, phraseEtat } from '../decision';
 import { useStudio } from '../StudioApp';
 import { CarteDecision, LigneRepliee, LigneSuite, type Contexte } from '../aujourdhui/CarteDecision';
+import CarteNouveaute from '../aujourdhui/CarteNouveaute';
 import DemanderLea from '../aujourdhui/DemanderLea';
 import DecisionsMobile, { useEstMobile } from '../aujourdhui/DecisionsMobile';
 import { useDecisions, type Decision, type Echeance } from '../aujourdhui/useDecisions';
@@ -51,7 +52,10 @@ export default function Aujourdhui() {
             <span className="font-bold text-[#615850]">{decisions.pret ? phraseEtat(decisions.enAttente.length) : ' '}</span>
           </h1>
           <p className="flex items-center gap-2 text-base">
-            <Lock className="h-[18px] w-[18px] shrink-0 text-[#B24A0C]" aria-hidden /> Rien n'est envoyé ni publié sans votre accord.
+            <Lock className="h-[18px] w-[18px] shrink-0 text-[#B24A0C]" aria-hidden />
+            {me.workspace.autonomie_active
+              ? <span>Rien n'est envoyé ni publié sans votre accord, sauf <Link to="/studio/reglages/autonomie" className="underline underline-offset-[3px]">les actions que vous avez rendues autonomes</Link>.</span>
+              : "Rien n'est envoyé ni publié sans votre accord."}
           </p>
         </div>
         {me.agents.length > 0 && (
@@ -66,6 +70,8 @@ export default function Aujourdhui() {
           </Link>
         )}
       </header>
+
+      <CarteNouveaute />
 
       {decisions.erreur && <p className="rounded-xl bg-red-50 px-4 py-3 text-[15px] text-red-800" role="alert">{decisions.erreur}</p>}
 

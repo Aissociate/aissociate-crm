@@ -131,7 +131,7 @@ Toutes les actions sont des `POST` JSON `{ action, token?, ... }` sur `/function
 
 | Domaine | Actions | Modules serveur |
 |---|---|---|
-| **Compte** | `me`, `logout`, `change_password`, `cgv`, `cgv_accepter`, `tutoriel_vu` | `securite`, `cgv` |
+| **Compte** | `me`, `logout`, `change_password`, `cgv`, `cgv_accepter`, `tutoriel_vu`, `nouveautes_vues`, `autonomie`, `autonomie_regler` | `securite`, `cgv` |
 | **Chat** | `chat` (SSE), `chat_arreter`, `conversations`, `messages`, `conversation_delete`, `retour`, `epingler`, `creations` | `contexte`, `outils`, `equipe`, `flux`, `vision`, `medias`, `recharges`, `gouvernance` |
 | **Médias** | `media_statut`, `medias` | `medias` |
 | **Ressources & dossiers** | `ressources`, `ressource_get`, `ressource_add`, `ressource_toggle`, `ressource_delete`, `dossiers`, `dossier_creer`, `dossier_renommer`, `dossier_deplacer`, `dossier_supprimer`, `ranger` | `dossiers` |

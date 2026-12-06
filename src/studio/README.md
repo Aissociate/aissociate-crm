@@ -225,6 +225,40 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
 - « Vu » est mémorisé dans `studio_users.tutoriel_vu_le` (action `tutoriel_vu`), avec un repli dans le navigateur tant que la colonne manque.
 - Le bouton « Revoir le guide », en bas de la colonne de gauche, le relance à la demande. Pour ajouter une étape : `ETAPES_TUTORIEL`.
 
+## Mode autonome et accord dans la conversation (`autonomie_regles.ts`, `autonomie.ts`, `accord_chat.ts`, `pages/Autonomie.tsx`)
+- **Principe** : le propriétaire choisit, dans Réglages › Autonomie, les types d'action que ses agents font sans
+  validation. Tout est éteint par défaut ; chaque activation est confirmée et journalisée (`autonomie_reglee`).
+  Réglage par espace : `studio_workspaces.autonomie` (migration `20261207100000_studio_autonomie.sql`),
+  `{actions: {<clé>: null | [agents]}, plafond_jour, accord_chat}`. Colonne absente : mode indisponible.
+- **Catalogue** (`ACTIONS_AUTONOMES`, 9 clés) : document et fichier Drive, rendez-vous sans invité, e-mail interne
+  (vers les utilisateurs de l'espace), réponse à un e-mail, nouvel e-mail externe, publication, réponse à un
+  commentaire, message privé. **Jamais autonomes** (`cleAutonomie`, testé) : mailings, e-mails avec pièce jointe ou à
+  plus de 3 destinataires, rendez-vous avec invités, tout texte parlant de virement, IBAN ou mot de passe, actions
+  d'applications, d'API, de MCP, de routines et de Qualiopi (tout type absent du catalogue).
+- **Exécution** (`outils.ts` › `agirSeul`) : la proposition est d'abord enregistrée comme d'habitude, puis validée
+  par la règle via `livrables.ts` › `deciderLivrable` (décideur `autonome:<agent>` + `regle`, validation seulement) :
+  même chemin, même garde en base, même journal que le clic. Échec : le livrable reste « validé » avec l'erreur,
+  relançable. Plafond par jour de La Réunion (20 par défaut, 100 au plus) ; l'arrêt d'urgence bloque aussi.
+- **Périmètre** : seulement dans une conversation ouverte par une personne de l'espace (acteur `client:`). Routines,
+  lots et missions reçues par e-mail gardent leur validation (travail sans témoin, exposé aux consignes piégées
+  d'un e-mail entrant). `me.workspace.autonomie_active` adapte la promesse « rien sans votre accord » des écrans.
+- **Accord dans la conversation** (`accord_chat.ts`) : « c'est ok, envoie » écrit par le propriétaire valide la
+  proposition en attente de la conversation (`estAccordOral`, strict : message court, mots d'accord seulement, un
+  verbe d'action ; question, négation ou précision = pas d'accord). Plusieurs propositions : l'agent demande
+  laquelle, « valide L-xxxxxxxx » la désigne. Activé par défaut une fois la migration appliquée, désactivable.
+- Non fait : les textes du site public et les CGV disent encore « rien sans votre accord » sans réserve.
+
+## Nouveautés (`nouveautes.ts`, `pages/Nouveautes.tsx`)
+- **Règle : toute évolution du Studio visible par le client ajoute une entrée en tête de `NOUVEAUTES`, dans le même
+  changement que la fonctionnalité.** Titre, explication en langage client (ce qui change, comment s'en servir), lien
+  vers la page concernée, `demande: true` si elle répond à une proposition de CRM › Développement (le ticket passe
+  alors en « résolu », avec une note qui cite la nouveauté). Un correctif invisible n'a pas d'entrée.
+- Le client les lit dans `/studio/nouveautes` (entrée « Nouveautés » en bas du menu, pastille du nombre à découvrir)
+  et voit la dernière sur « Aujourd'hui » (`aujourdhui/CarteNouveaute.tsx`, refermable).
+- « Vu » = identifiant de la dernière entrée vue (`studio_users.nouveaute_vue`, action `nouveautes_vues`, migration
+  `20261206100000_studio_nouveautes.sql`), avec un repli dans le navigateur tant que la colonne manque. Sans repère,
+  seules les entrées des 30 derniers jours sont signalées. Ne jamais renommer un identifiant publié.
+
 ## Contrôle quotidien du parcours client (`controle.ts`, `controle_rapport.ts`)
 - pg_cron `studio-controle`, chaque jour à 02:00 UTC (06:00 à La Réunion), appelle l'action `controle_cron` (clé `studio_cron_cle`).
   Il est aussi lancé à la demande depuis CRM › Studio IA clients › Contrôle (action `admin_controle`).

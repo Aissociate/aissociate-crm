@@ -11,6 +11,7 @@ import { type Executeur } from "./liaison_traitement.ts";
 import { outilsEspace, type CarnetEssai } from "./outils.ts";
 import * as essai from "./essai.ts";
 import { soumettreMission } from "./livrables.ts";
+import { accordDansLaConversation } from "./accord_chat.ts";
 import * as recharges from "./recharges.ts";
 import * as equipe from "./equipe.ts";
 import * as consignes from "./consignes.ts";
@@ -172,6 +173,13 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
     conversation_id: conversationId, workspace_id: s.ws.id, agent_id: agent.id, role: "user", content: affichage,
     pieces: pieces.length ? pieces : null,
   }).select("id").single();
+
+  // « C'est ok, envoie » écrit par le propriétaire vaut un clic sur « Valider » pour la proposition en attente
+  // de cette conversation (accord_chat.ts) ; l'agent reçoit une note pour le confirmer au lieu de reproposer.
+  if (!pouvoir?.id && s.user.role === "proprietaire" && acteurDe(s).startsWith("client:")) {
+    const note = await accordDansLaConversation(sb, s.ws.id, conversationId as string, affichage, acteurDe(s), agents.map((a) => String(a.prenom))).catch(() => null);
+    if (note) question += `\n\n${note}`;
+  }
 
   // Passage de routine en mode essai (routines.ts) : uniquement depuis le moteur des routines, jamais depuis le navigateur.
   const carnetEssai = s.sessionId === "tache" && body.essai && typeof body.essai === "object"

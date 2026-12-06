@@ -52,6 +52,7 @@ export const SECTIONS: Section[] = [
     onglets: [
       { chemin: `${BASE}/reglages`, label: 'Connecteurs' },
       { chemin: `${BASE}/reglages/entreprise`, label: 'Mon entreprise' },
+      { chemin: `${BASE}/reglages/autonomie`, label: 'Autonomie' },
       { chemin: `${BASE}/reglages/perimetre`, label: 'Mon périmètre' },
       { chemin: `${BASE}/reglages/responsables`, label: 'Responsables' },
       { chemin: `${BASE}/reglages/compte`, label: 'Mon compte' },

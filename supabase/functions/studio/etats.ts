@@ -7,6 +7,8 @@ import * as mailing from "./mailing.ts";
 import * as bureau from "./bureau.ts";
 import { type Passage } from "./routines.ts";
 import { etatEspace, journaliser } from "./gouvernance.ts";
+import { chargerReglage } from "./autonomie.ts";
+import { autonomieActive } from "./autonomie_regles.ts";
 import { agentmailConfigure } from "./agentmail.ts";
 import * as zernio from "./zernio.ts";
 import { facturationEspace } from "./facturation.ts";
@@ -180,6 +182,9 @@ export async function construireMe(sb: SupabaseClient, s: Session) {
   ]);
   // Guide de prise en main : lu à part, pour ne rien casser tant que la colonne n'existe pas (null = inconnu).
   const { data: tuto, error: eTuto } = await sb.from("studio_users").select("tutoriel_vu_le").eq("id", s.user.id).maybeSingle();
+  // Nouveautés (src/studio/nouveautes.ts) : dernière entrée vue. Même précaution : colonne absente = champ omis.
+  const { data: nouv, error: eNouv } = await sb.from("studio_users").select("nouveaute_vue").eq("id", s.user.id).maybeSingle();
+  const autonome = await chargerReglage(sb, s.ws.id).then((r) => r.disponible && autonomieActive(r.reglage)).catch(() => false);
   const mois = debutMois();
   let minutesTotal = 0, minutesMois = 0, reponsesMois = 0;
   for (const r of reponses ?? []) {
@@ -192,11 +197,13 @@ export async function construireMe(sb: SupabaseClient, s: Session) {
       ...s.user, doit_changer: credentials?.doit_changer ?? false,
       cgv_a_accepter: await cgv.chargerCgv(sb).then((c) => Boolean(c && c.version !== s.user.cgv_version)),
       tutoriel_vu: eTuto ? null : Boolean((tuto as { tutoriel_vu_le?: string | null } | null)?.tutoriel_vu_le),
+      ...(eNouv ? {} : { nouveaute_vue: (nouv as { nouveaute_vue?: string | null } | null)?.nouveaute_vue ?? null }),
     },
     essai: essai.enEssai(s.ws) ? { fin: s.ws.essai_fin, jours_restants: essai.joursRestants(s.ws), termine: essai.essaiTermine(s.ws) } : null,
     // Stage : badge d'accès offert la première semaine (null hors Stage).
     badge_decouverte: contrats.etatDecouverte(s.ws),
-    workspace: { ...s.ws, suspendu: etat.suspendu },
+    // autonomie_active : au moins une action part sans validation (le Studio ne promet alors plus « rien sans votre accord »).
+    workspace: { ...s.ws, suspendu: etat.suspendu, autonomie_active: autonome },
     // Le gabarit (consigne détaillée) des super-pouvoirs reste côté serveur.
     agents: agents.map(({ prompt_systeme: _p, offres: _o, consignes: _c, modele: _m, modele_effectif: _me, super_pouvoirs, ...a }) => ({
       ...a,
