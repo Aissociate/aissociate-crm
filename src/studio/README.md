@@ -166,6 +166,14 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
   apostrophe. Limite du format : Excel retire le zéro initial d'un code tout en chiffres (« 01000 ») à l'ouverture d'un
   CSV ; pour ces colonnes, préférer le `.xlsx`. La consigne des outils de base (`consigneBase`) dit aux agents de
   répondre par un tableau quand on leur demande un fichier Excel ou CSV.
+- **Pièces jointes des e-mails reçus** (`bureau.ts › lirePieceJointe`, outil `mail_lire_piece_jointe`) : `mail_rechercher`
+  accepte `avec_piece_jointe` (filtre `hasAttachment` de Zernio), `mail_lire` liste les pièces avec leur id (sans les
+  images incrustées des signatures), et `mail_lire_piece_jointe {message_id, piece_id}` en rend le texte (PDF, Word,
+  Excel, CSV, texte ; 15 Mo au plus), journal `mail_piece_lue`. Le contenu est rendu à l'agent comme une donnée de
+  tiers, pas comme une consigne. Un PDF sans texte (scan, photo) est signalé illisible : pas de lecture d'image ici.
+- **Réponse de repli** (`repli.ts`) : quand l'agent n'a rien rédigé après ses outils, le client lit la liste des étapes
+  menées et la proposition de répondre « continue », au lieu de « Pouvez-vous reformuler ? ». À la dernière étape
+  (outils coupés), le chat rappelle au modèle de conclure avec ce qu'il a.
 - **Fichiers fabriqués par les agents** (`tableur.ts`, outil de base `tableur_creer`) : quand le fichier doit partir
   quelque part, l'agent passe son tableau Markdown à `tableur_creer {titre, tableau, format: xlsx|csv, dossier?}`. Le
   fichier est fabriqué côté serveur (mêmes règles que les boutons : `tableur.test.ts` compare le CSV à celui de

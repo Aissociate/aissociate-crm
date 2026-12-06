@@ -15,6 +15,7 @@ import { accordDansLaConversation } from "./accord_chat.ts";
 import * as recharges from "./recharges.ts";
 import * as equipe from "./equipe.ts";
 import * as consignes from "./consignes.ts";
+import { repliSansReponse } from "./repli.ts";
 import * as pouvoirs from "./pouvoirs.ts";
 import * as lots from "./lots.ts";
 import * as fichiers from "./fichiers.ts";
@@ -506,6 +507,7 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
         // Léa enchaîne missions, relectures et reprises : il lui faut plus de tours qu'à un spécialiste.
         const TOURS = missions ? 10 : 7;
         let relanceVide = false;
+        const faits: string[] = [];
         for (let tour = 0; tour < TOURS; tour++) {
           const dernier = tour === TOURS - 1;
           // Consignes ajoutées en cours de route : celles déjà vues par un spécialiste, puis les nouvelles.
@@ -513,6 +515,8 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
           const neuves = await nouvellesConsignes().catch(() => []);
           for (const c of [...dejaVues, ...neuves]) messages.push({ role: "user", content: consignes.pourAgent(c) });
           if (neuves.length) emit("outil", { libelle: consignes.libellePrise(neuves.length) });
+          // Dernière étape, outils coupés : le modèle doit conclure avec ce qu'il a, pas rester muet.
+          if (dernier && tour > 0 && !answer.trim()) messages.push({ role: "user", content: "(Dernière étape : tu ne peux plus appeler d'outil. Rédige maintenant ta réponse complète au client avec ce que tu as déjà trouvé, en disant ce qu'il reste à traiter.)" });
           const corps: Record<string, unknown> = { model, messages, stream: true, temperature: 0.5, usage: { include: true } };
           if (avecOutils && outils) { corps.tools = outils.definitions; corps.tool_choice = dernier ? "none" : "auto"; }
           const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -573,6 +577,7 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
                   ? await creerMedia(agent, a.function.arguments)
                   : await outils.executer(a.function.name, a.function.arguments);
             emit("outil", { libelle: res.libelle });
+            faits.push(res.libelle);
             // Outil payant (recherche web) : son coût rejoint celui de la réponse.
             if ("usage" in res && res.usage) { total = cumulerUsage(total, res.usage); usageVu = true; }
             if ("document" in res && res.document) emit("document", res.document);
@@ -586,7 +591,7 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
         if ([...consignesPourAgent, ...(await nouvellesConsignes().catch(() => []))].length) {
           emit("outil", { libelle: "Consigne arrivée après la fin de la réflexion : renvoyez-la comme nouveau message" });
         }
-        if (!answer.trim()) answer = "Je n'ai pas pu produire de réponse. Pouvez-vous reformuler ?";
+        if (!answer.trim()) { answer = repliSansReponse(faits); emit("delta", { text: answer }); }
         // Mission d'équipe : mention discrète des collègues consultés.
         const mention = equipe.mentionAide(aides);
         if (mention && !answer.includes("[[RELAIS:")) {

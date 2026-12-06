@@ -94,14 +94,27 @@ export function corpsLisible(m: Record<string, unknown>): string {
 }
 
 /** Paramètres de recherche d'e-mails. `requete` : syntaxe native (Gmail, Outlook). */
-export function parametresRecherche(compteId: string, f: { requete?: string; de?: string; objet?: string; non_lus?: boolean; jours?: number; max?: number }, maintenant = Date.now()): URLSearchParams {
+export function parametresRecherche(compteId: string, f: { requete?: string; de?: string; objet?: string; non_lus?: boolean; avec_piece?: boolean; jours?: number; max?: number }, maintenant = Date.now()): URLSearchParams {
   const q = new URLSearchParams({ accountId: compteId, limit: String(Math.min(Math.max(Number(f.max) || 10, 1), 25)) });
   if (f.requete?.trim()) q.set("searchQueryNative", f.requete.trim().slice(0, 300));
   if (f.de?.trim()) q.set("from", f.de.trim().slice(0, 200));
   if (f.objet?.trim()) q.set("subject", f.objet.trim().slice(0, 200));
   if (f.non_lus) q.set("unread", "true");
+  if (f.avec_piece) q.set("hasAttachment", "true");
   if (Number(f.jours) > 0) q.set("after", new Date(maintenant - Math.min(Number(f.jours), 365) * 86_400_000).toISOString());
   return q;
+}
+
+/** Pièce jointe d'un e-mail reçu, telle que l'agent la désigne (id à redonner pour la lire). */
+export type PieceRecue = { id: string; nom: string; type: string; taille: number };
+
+/** Pièces jointes d'un message lu, sans les images incrustées dans le texte (logos de signature). */
+export function piecesRecues(attachments: unknown): PieceRecue[] {
+  if (!Array.isArray(attachments)) return [];
+  return (attachments as Record<string, unknown>[])
+    .filter((p) => p && typeof p === "object" && p.id && !(p.isInline === true && String(p.contentType ?? "").startsWith("image/")))
+    .map((p) => ({ id: String(p.id), nom: String(p.filename ?? "").trim() || "pièce jointe", type: String(p.contentType ?? "").split(";")[0].trim(), taille: Number(p.size) || 0 }))
+    .slice(0, 20);
 }
 
 /** Nom de fichier d'un en-tête Content-Disposition. */
@@ -265,7 +278,7 @@ export async function lireMail(compteId: string, id: string) {
   return {
     id: String(m.id), fil: String(m.threadId ?? ""), de: adr(m.from as Adresse), deAdresse: String((m.from as Adresse)?.email ?? "").toLowerCase(),
     a: adrs(m.to), cc: adrs(m.cc), objet: String(m.subject ?? ""), date: String(m.date ?? "").slice(0, 16),
-    pieces: Array.isArray(m.attachments) ? m.attachments.length : 0,
+    pieces: piecesRecues(m.attachments),
     corps: corps.slice(0, LECTURE_MAX), tronque: corps.length > LECTURE_MAX,
   };
 }
@@ -406,7 +419,29 @@ export async function lireFichier(compteId: string, id: string): Promise<{ nom: 
     await r.body?.cancel();
     return { nom, tronque: false, texte: `(Fichier « ${nom} » ${mode ? "trop volumineux" : `au format ${mime || "inconnu"}`} : contenu non lisible directement. Sont lus : texte, PDF, Google Docs, Sheets, Slides, Word et Excel.)` };
   }
+  return { nom, ...(await texteDesOctets(new Uint8Array(await r.arrayBuffer()), mode, mime, nom)) };
+}
+
+/** Pièce jointe d'un e-mail reçu (facture, devis, relevé) : son texte, comme pour un fichier du Drive. */
+export async function lirePieceJointe(compteId: string, messageId: string, pieceId: string): Promise<{ nom: string; texte: string; tronque: boolean }> {
+  const r = await appelBrut(`/email/attachments/${enc(pieceId)}?accountId=${enc(compteId)}&messageId=${enc(messageId)}`);
+  const nom = nomFichier(r.headers.get("content-disposition")) || "pièce jointe";
+  const mime = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+  const taille = Number(r.headers.get("content-length") ?? 0);
+  const mode = typeLecture(mime, nom);
+  if (!mode || taille > TELECHARGEMENT_MAX) {
+    await r.body?.cancel();
+    return { nom, tronque: false, texte: `(Pièce jointe « ${nom} » ${mode ? "trop volumineuse" : `au format ${mime || "inconnu"}`} : contenu non lisible. Sont lus : PDF, Word, Excel, CSV et texte.)` };
+  }
   const octets = new Uint8Array(await r.arrayBuffer());
+  if (octets.length > TELECHARGEMENT_MAX) return { nom, tronque: false, texte: `(Pièce jointe « ${nom} » trop volumineuse : contenu non lisible.)` };
+  const lu = await texteDesOctets(octets, mode, mime, nom);
+  // PDF sans texte : un document scanné (photo de facture), que cet outil ne sait pas lire.
+  if (!lu.texte) return { nom, tronque: false, texte: `(Pièce jointe « ${nom} » : aucun texte lisible, c'est probablement un document scanné ou une image. Dis-le, n'invente aucun montant.)` };
+  return { nom, ...lu };
+}
+
+async function texteDesOctets(octets: Uint8Array, mode: NonNullable<ReturnType<typeof typeLecture>>, mime: string, nom: string): Promise<{ texte: string; tronque: boolean }> {
   let texte = "";
   if (mode === "texte") {
     texte = new TextDecoder().decode(octets);
@@ -424,7 +459,7 @@ export async function lireFichier(compteId: string, id: string): Promise<{ nom: 
     texte = String((await mammoth.extractRawText({ arrayBuffer: octets.buffer })).value ?? "");
   }
   texte = texte.trim();
-  return { nom, texte: texte.slice(0, LECTURE_MAX), tronque: texte.length > LECTURE_MAX };
+  return { texte: texte.slice(0, LECTURE_MAX), tronque: texte.length > LECTURE_MAX };
 }
 
 /** Document Word (OneDrive) à partir de Markdown simple. */
