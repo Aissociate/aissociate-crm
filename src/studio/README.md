@@ -166,6 +166,15 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
   apostrophe. Limite du format : Excel retire le zéro initial d'un code tout en chiffres (« 01000 ») à l'ouverture d'un
   CSV ; pour ces colonnes, préférer le `.xlsx`. La consigne des outils de base (`consigneBase`) dit aux agents de
   répondre par un tableau quand on leur demande un fichier Excel ou CSV.
+- **Fichiers fabriqués par les agents** (`tableur.ts`, outil de base `tableur_creer`) : quand le fichier doit partir
+  quelque part, l'agent passe son tableau Markdown à `tableur_creer {titre, tableau, format: xlsx|csv, dossier?}`. Le
+  fichier est fabriqué côté serveur (mêmes règles que les boutons : `tableur.test.ts` compare le CSV à celui de
+  `exportDoc.ts`), envoyé dans le bucket `studio-medias` et rangé dans « Mes ressources » comme un fichier déposé
+  (titre unique, journal `tableur_cree`). L'agent reprend ensuite ce titre dans `pieces_jointes` de
+  `mail_proposer_envoi` ou dans `fichiers_deposer` : l'envoi et le dépôt restent des livrables à valider. Limites :
+  5 000 lignes, 60 colonnes, un seul tableau par CSV ; rien n'est écrit en mode essai. Il n'y a pas de modification
+  en place d'un tableur du Drive (l'API de fichiers ne remplace pas un contenu) : l'agent lit, reconstitue le tableau
+  et dépose une nouvelle version à côté de l'original.
 - Papier à en-tête : « Mon entreprise » › Papier à en-tête (coordonnées et logo). Les données sont en base dans
   `studio_workspaces.entete` et `logo_chemin` (migration `20261112120000`). Le logo est rangé dans le bucket
   `studio-medias`, en PNG, JPEG ou WebP (pas de SVG), 500 Ko au maximum.
