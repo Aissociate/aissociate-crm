@@ -289,7 +289,7 @@ Deno.serve(async (req: Request) => {
     // { docId } : un document. { docIds } : convocation groupée, un seul PDF pour
     // plusieurs stagiaires de la même session, rattaché à la ligne de chacun.
     const corps = await req.json();
-    const groupeIds: string[] = Array.isArray(corps.docIds) ? [...new Set(corps.docIds.map(String))].sort() : [];
+    const groupeIds: string[] = Array.isArray(corps.docIds) ? [...new Set<string>((corps.docIds as unknown[]).map((v) => String(v)))].sort() : [];
     const docId = groupeIds[0] ?? corps.docId;
     if (!docId) return json({ error: "docId manquant" }, 400);
 
