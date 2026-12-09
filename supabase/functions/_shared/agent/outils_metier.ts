@@ -172,7 +172,7 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         objectifs: { type: "string" },
       }, ["contact_id", "formation_id"]);
     tool("proposer_generation_document",
-      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session.",
+      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire.",
       {
         type: { type: "string", enum: TYPES_DOCUMENT },
         devis_id: { type: "string" }, facture_id: { type: "string" }, plan_id: { type: "string" },
@@ -514,20 +514,20 @@ async function genererConvocations(x: ExecMetier, sessionId: string, contactIds:
     return {
       ok: true, entite: "sessions_formation", entite_id: sessionId,
       resultat: {
-        convocation_commune: { stagiaires: stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom"), fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" },
+        convocation_commune: { stagiaires: stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom"), fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi", cle_piece_jointe: `qualiopi:${docIds[0]}` },
         rangement,
       },
     };
   }
 
-  const produites: { stagiaire: string; fichier: unknown; bucket: unknown }[] = [];
+  const produites: { stagiaire: string; fichier: unknown; bucket: unknown; cle_piece_jointe: string }[] = [];
   const echecs: string[] = [];
   for (const p of stagiaires) {
     const nom = fullName(p.prenom, p.nom) || "stagiaire sans nom";
     const ligne = (lignes ?? []).find((l) => l.participant_id === p.id);
     if (!ligne) { echecs.push(`${nom} : pas de ligne « Convocation » dans le dossier Qualiopi`); continue; }
     const r = await appelFonction(x, "qualiopi-doc", { docId: ligne.id });
-    if (r.ok) produites.push({ stagiaire: nom, fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" });
+    if (r.ok) produites.push({ stagiaire: nom, fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi", cle_piece_jointe: `qualiopi:${ligne.id}` });
     else echecs.push(`${nom} : ${r.erreur}`);
   }
   if (!produites.length) return { ok: false, erreur: echecs.join(" ; ") };

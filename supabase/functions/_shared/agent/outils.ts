@@ -125,7 +125,7 @@ export function buildTools(ctx: Ctx) {
         telephone: { type: "string" }, ville: { type: "string" }, besoin_resume: { type: "string" },
       }, ["nom"]);
     tool("lister_pieces_jointes",
-      "Fichiers joignables à un email : PDF des devis et factures du contact, plans et documents AGEFICE, pièces de ses dossiers, coffre-fort du contact et espace documentaire. Un devis ou document créé par une action validée y figure dès que son PDF existe. Renvoie pour chacun une `cle` à passer dans `pieces_jointes` de proposer_envoi_email.",
+      "Fichiers joignables à un email : PDF des devis et factures du contact, plans et documents AGEFICE, pièces de ses dossiers, pièces du dossier Qualiopi de ses sessions (convocation, attestation de fin, certificat de réalisation, livret d'accueil), coffre-fort du contact et espace documentaire. Un devis ou document créé par une action validée y figure dès que son PDF existe. Renvoie pour chacun une `cle` à passer dans `pieces_jointes` de proposer_envoi_email.",
       {
         contact_id: { type: "string" }, dossier_id: { type: "string" },
         recherche: { type: "string", description: "Filtre sur le nom du fichier ou son origine (ex. « devis », « programme »)" },
@@ -137,7 +137,7 @@ export function buildTools(ctx: Ctx) {
         corps: { type: "string", description: "Corps du message en texte simple" },
         contact_id: { type: "string", description: "Contact lié, si applicable" },
         dossier_id: { type: "string", description: "Dossier lié, si applicable" },
-        pieces_jointes: { type: "array", items: { type: "string" }, description: "Clés renvoyées par lister_pieces_jointes (ex. « piece:… », « coffre:… », « document:… »)" },
+        pieces_jointes: { type: "array", items: { type: "string" }, description: "Clés renvoyées par lister_pieces_jointes (ex. « piece:… », « coffre:… », « document:… », « qualiopi:… »)" },
       }, ["destinataire", "sujet", "corps"]);
   }
   if (on("pipeline")) {

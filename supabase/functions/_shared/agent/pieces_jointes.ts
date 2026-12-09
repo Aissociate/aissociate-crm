@@ -6,7 +6,10 @@
 //   • devis:<id>    → PDF d'un devis (bucket « devis ») ;
 //   • facture:<id>  → PDF d'une facture (bucket « factures ») ;
 //   • plan:<id>     → `plan_pdfs`, plans et documents AGEFICE (bucket « plans ») ;
-//   • document:<id> → `documents`, l'espace documentaire (bucket public).
+//   • document:<id> → `documents`, l'espace documentaire (bucket public) ;
+//   • qualiopi:<id> → `qualiopi_dossier_docs`, pièces produites dans le dossier
+//     Qualiopi d'une session : convocation, attestation, certificat, livret
+//     (bucket privé « qualiopi », ou celui que porte la ligne).
 // Toutes les lectures passent par le client RLS : l'IA (et l'utilisateur qui
 // retouche la proposition) ne peut joindre qu'un fichier qu'il voit déjà.
 // Un devis ou un document créé par une action validée dans la conversation est
@@ -30,7 +33,15 @@ const nomFichier = (libelle: string, valeur: string) => {
   return ext && !libelle.toLowerCase().endsWith(ext.toLowerCase()) ? `${libelle}${ext}` : libelle;
 };
 
-type Source = { table: string; select: string; bucket: string; libelle: (r: Ligne) => string; origine: (r: Ligne) => string };
+type Source = { table: string; select: string; bucket: string; libelle: (r: Ligne) => string; origine: (r: Ligne) => string; bucketDe?: (r: Ligne) => string };
+
+/** « Convocation - Jean MARTIN » ; une convocation commune à plusieurs stagiaires garde son seul libellé. */
+function libelleQualiopi(r: Ligne): string {
+  const p = r.session_participants as { prenom?: string | null; nom?: string | null } | null;
+  const nom = [p?.prenom?.trim(), p?.nom?.trim().toUpperCase()].filter(Boolean).join(" ");
+  const commune = String(r.fichier_url ?? "").includes("-groupe-");
+  return nom && !commune ? `${r.libelle} - ${nom}` : String(r.libelle);
+}
 const SOURCES: Record<string, Source> = {
   piece: {
     table: "dossier_pieces", select: "id, libelle, fichier_url, dossiers(reference)", bucket: "pieces",
@@ -57,13 +68,20 @@ const SOURCES: Record<string, Source> = {
     table: "documents", select: "id, titre, categorie, fichier_url", bucket: "documents",
     libelle: (r) => String(r.titre), origine: (r) => `Espace documentaire${r.categorie ? ` · ${r.categorie}` : ""}`,
   },
+  qualiopi: {
+    table: "qualiopi_dossier_docs",
+    select: "id, libelle, type_doc, fichier_url, bucket, session_id, participant_id, session_participants(prenom, nom), sessions_formation(titre)",
+    bucket: "qualiopi", bucketDe: (r) => String(r.bucket || "qualiopi"),
+    libelle: libelleQualiopi,
+    origine: (r) => `Dossier Qualiopi${(r.sessions_formation as { titre?: string } | null)?.titre ? ` · session ${(r.sessions_formation as { titre?: string }).titre}` : ""}`,
+  },
 };
 
 const enPiece = (src: string, r: Ligne): Resolue => {
   const s = SOURCES[src];
   return {
     cle: `${src}:${r.id}`, nom: nomFichier(s.libelle(r), String(r.fichier_url)), origine: s.origine(r),
-    bucket: s.bucket, valeur: String(r.fichier_url),
+    bucket: s.bucketDe?.(r) ?? s.bucket, valeur: String(r.fichier_url),
   };
 };
 const vide = Promise.resolve({ data: [] as Ligne[] });
@@ -94,7 +112,18 @@ export async function listerPiecesJointes(
     : { data: [] as Ligne[] };
   const planIds = (plans.data ?? []).map((p) => String((p as Ligne).id));
 
-  const [pieces, coffre, devis, factures, planPdfs, docs] = await Promise.all([
+  // Dossier Qualiopi : sessions où le contact est inscrit, et sessions de ses dossiers.
+  const [inscriptions, sessionsDossier] = await Promise.all([
+    a.contact_id ? db.from("session_participants").select("id, session_id").eq("contact_id", a.contact_id) : vide,
+    dossierIds.size ? db.from("sessions_formation").select("id").in("dossier_id", [...dossierIds]) : vide,
+  ]);
+  const participantIds = ((inscriptions.data ?? []) as Ligne[]).map((p) => String(p.id));
+  const sessionIds = [...new Set([
+    ...((inscriptions.data ?? []) as Ligne[]).map((p) => String(p.session_id)),
+    ...((sessionsDossier.data ?? []) as Ligne[]).map((s) => String(s.id)),
+  ])];
+
+  const [pieces, coffre, devis, factures, planPdfs, docs, qualiopi] = await Promise.all([
     dossierIds.size
       ? db.from("dossier_pieces").select(SOURCES.piece.select).in("dossier_id", [...dossierIds]).not("fichier_url", "is", null)
       : vide,
@@ -108,9 +137,16 @@ export async function listerPiecesJointes(
       : vide,
     db.from("documents").select(SOURCES.document.select).not("fichier_url", "is", null)
       .order("created_at", { ascending: false }).limit(60),
+    // Seulement les fichiers du bucket « qualiopi » : ceux rangés ailleurs (convention, devis…) sont déjà listés par leur source.
+    sessionIds.length
+      ? db.from("qualiopi_dossier_docs").select(SOURCES.qualiopi.select).in("session_id", sessionIds).eq("bucket", "qualiopi").not("fichier_url", "is", null)
+      : vide,
   ]);
+  // Pièces du stagiaire lui-même et pièces communes à la session ; sans contact précisé, toutes celles des sessions du dossier.
+  const qualiopiVisibles = ((qualiopi.data ?? []) as Ligne[])
+    .filter((r) => !a.contact_id || !r.participant_id || participantIds.includes(String(r.participant_id)));
   const liste: PieceJointe[] = ([
-    ["devis", devis], ["facture", factures], ["plan", planPdfs], ["piece", pieces], ["coffre", coffre], ["document", docs],
+    ["devis", devis], ["facture", factures], ["plan", planPdfs], ["qualiopi", { data: qualiopiVisibles }], ["piece", pieces], ["coffre", coffre], ["document", docs],
   ] as [string, { data: unknown }][]).flatMap(([src, r]) =>
     ((r.data ?? []) as Ligne[]).map((x) => { const { cle, nom, origine } = enPiece(src, x); return { cle, nom, origine }; }));
   const s = (a.recherche ?? "").trim().toLowerCase();
