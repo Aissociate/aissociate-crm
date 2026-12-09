@@ -11,6 +11,8 @@ export type DonneesDoc = {
   session: { titre?: string | null; date_debut?: string | null; date_fin?: string | null; lieu?: string | null; modalite?: string | null; formateur?: string | null };
   formation: { intitule?: string | null; objectifs?: string | null; prerequis?: string | null; duree_heures?: number | null; modalite?: string | null } | null;
   participant: { prenom?: string | null; nom?: string | null; civilite?: string | null } | null;
+  /** Convocation groupée : plusieurs stagiaires sur le même document (prime sur `participant` dès deux noms). */
+  participants?: NonNullable<DonneesDoc["participant"]>[];
   /** Jours de formation (AAAA-MM-JJ), tirés des demi-journées d'émargement sinon des dates de la session. */
   jours: string[];
   /** Heures émargées « présent » par le stagiaire (certificat de réalisation). */
@@ -151,12 +153,20 @@ export function modeleDocument(type: string, d: DonneesDoc): Modele | null {
   const g = genreDe(d.participant?.civilite);
   const benef = nomComplet(d.participant);
   switch (type) {
-    case "convocation":
+    case "convocation": {
+      // Groupée dès deux stagiaires : un nom par ligne, adresse collective accordée.
+      const groupe = (d.participants ?? []).length > 1 ? d.participants! : null;
+      const genres = new Set((groupe ?? []).map((p) => genreDe(p.civilite)));
+      const adresse = !groupe
+        ? `${appellation(d.participant)}, vous êtes ${accord(g, "convoqué", "convoquée")}`
+        : genres.size === 1 && genres.has("f") ? "Mesdames, vous êtes convoquées"
+        : genres.size === 1 && genres.has("m") ? "Messieurs, vous êtes convoqués"
+        : "Mesdames, Messieurs, vous êtes convoqués";
       return {
         titre: "Convocation à une formation", signature: false,
         blocs: [
-          { type: "tableau", lignes: [["Bénéficiaire", benef], ["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Lieu", c.lieu], ["Formateur", c.formateur]] },
-          { type: "section", titre: "Objet", paragraphes: [{ texte: `${appellation(d.participant)}, vous êtes ${accord(g, "convoqué", "convoquée")} à la formation mentionnée ci-dessus, organisée par ${c.orgNom}. ${c.presentiel ? "Merci de vous présenter sur le lieu de formation quelques minutes avant le début de la première journée." : "Le lien de connexion vous sera communiqué avant le début de la première journée."}` }] },
+          { type: "tableau", lignes: [groupe ? ["Bénéficiaires", groupe.map(nomComplet).join("\n")] : ["Bénéficiaire", benef], ["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Lieu", c.lieu], ["Formateur", c.formateur]] },
+          { type: "section", titre: "Objet", paragraphes: [{ texte: `${adresse} à la formation mentionnée ci-dessus, organisée par ${c.orgNom}. ${c.presentiel ? "Merci de vous présenter sur le lieu de formation quelques minutes avant le début de la première journée." : "Le lien de connexion vous sera communiqué avant le début de la première journée."}` }] },
           ...(c.objectifs ? [{ type: "section" as const, titre: "Objectifs pédagogiques", paragraphes: [{ texte: c.objectifs }] }] : []),
           { type: "section", titre: "Prérequis et modalités pédagogiques", paragraphes: [
             { gras: "Prérequis :", texte: c.prerequis },
@@ -168,6 +178,7 @@ export function modeleDocument(type: string, d: DonneesDoc): Modele | null {
           { type: "note", texte: "Cette convocation est à conserver avec les documents relatifs à votre parcours de formation." },
         ],
       };
+    }
     case "livret_accueil":
       return {
         titre: "Livret d'accueil du stagiaire", signature: false,

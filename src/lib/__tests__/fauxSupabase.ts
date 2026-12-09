@@ -12,6 +12,9 @@ export type FauxDb = {
   journal: { op: string; table: string; valeurs?: unknown }[];
   from: (table: string) => Requete;
   auth: { getUser: () => Promise<{ data: { user: { id: string } } }> };
+  /** Appels de fonctions SQL : consignés, sans effet. */
+  rpc: (nom: string, args?: unknown) => Promise<Resultat>;
+  appelsRpc: { nom: string; args: unknown }[];
 };
 
 type Resultat = { data: unknown; error: { message: string } | null; count?: number | null };
@@ -98,6 +101,8 @@ export function fauxDb(tables: Record<string, Ligne[]> = {}): FauxDb {
     journal: [],
     from: (table: string) => new Requete(db, table),
     auth: { getUser: async () => ({ data: { user: { id: 'moi' } } }) },
+    appelsRpc: [],
+    rpc: async (nom, args) => { db.appelsRpc.push({ nom, args }); return { data: null, error: null }; },
   };
   return db;
 }

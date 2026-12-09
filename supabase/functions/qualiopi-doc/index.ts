@@ -286,13 +286,31 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
 
   try {
-    const { docId } = await req.json();
+    // { docId } : un document. { docIds } : convocation groupée, un seul PDF pour
+    // plusieurs stagiaires de la même session, rattaché à la ligne de chacun.
+    const corps = await req.json();
+    const groupeIds: string[] = Array.isArray(corps.docIds) ? [...new Set(corps.docIds.map(String))].sort() : [];
+    const docId = groupeIds[0] ?? corps.docId;
     if (!docId) return json({ error: "docId manquant" }, 400);
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     const { data: doc } = await sb.from("qualiopi_dossier_docs").select("*").eq("id", docId).maybeSingle();
     if (!doc) return json({ error: "Document introuvable" }, 404);
+
+    let groupe: { prenom: string | null; nom: string | null; civilite: string | null }[] | null = null;
+    if (groupeIds.length > 1) {
+      const { data: lignes } = await sb.from("qualiopi_dossier_docs").select("id, session_id, participant_id, type_doc").in("id", groupeIds);
+      const valides = (lignes ?? []).filter((l) => l.session_id === doc.session_id && l.type_doc === "convocation" && l.participant_id);
+      if (valides.length !== groupeIds.length) return json({ error: "Convocation groupée : les lignes doivent être des convocations de stagiaires d'une même session." }, 400);
+      const { data: ps } = await sb.from("session_participants").select("id, prenom, nom, contact_id").in("id", valides.map((l) => l.participant_id));
+      const contactIds = (ps ?? []).map((p) => p.contact_id).filter(Boolean);
+      const { data: cs } = contactIds.length ? await sb.from("contacts").select("id, civilite").in("id", contactIds) : { data: [] };
+      const civilites = new Map((cs ?? []).map((c) => [String(c.id), c.civilite as string | null]));
+      groupe = (ps ?? [])
+        .map((p) => ({ prenom: p.prenom, nom: p.nom, civilite: p.contact_id ? civilites.get(String(p.contact_id)) ?? null : null }))
+        .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? ""), "fr"));
+    }
 
     const { data: sessionRow } = await sb.from("sessions_formation").select("*").eq("id", doc.session_id).maybeSingle();
     const formationId = sessionRow?.formation_id;
@@ -327,6 +345,7 @@ Deno.serve(async (req: Request) => {
       participant: participant
         ? { prenom: participant.prenom, nom: participant.nom, civilite: (contact as { civilite?: string } | null)?.civilite ?? null }
         : null,
+      ...(groupe ? { participants: groupe } : {}),
       jours: joursSession(sessionRow?.date_debut, sessionRow?.date_fin, (creneaux ?? []).map((c) => String(c.date))),
       heuresRealisees,
     });
@@ -348,7 +367,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const bytes = await pdf.save();
-    const path = `${doc.session_id}/${doc.type_doc}-${docId}.pdf`;
+    const path = `${doc.session_id}/${doc.type_doc}-${groupe ? "groupe-" : ""}${docId}.pdf`;
     const { error: upErr } = await sb.storage.from("qualiopi").upload(path, bytes, {
       contentType: "application/pdf", upsert: true,
     });
@@ -357,7 +376,7 @@ Deno.serve(async (req: Request) => {
     // bucket remis à « qualiopi » : la ligne a pu pointer avant vers une pièce d'un autre bucket.
     await sb.from("qualiopi_dossier_docs").update({
       fichier_url: path, bucket: "qualiopi", statut: "genere", genere_at: new Date().toISOString(),
-    }).eq("id", docId);
+    }).in("id", groupe ? groupeIds : [docId]);
 
     return json({ ok: true, path, bucket: "qualiopi" });
   } catch (e) {
