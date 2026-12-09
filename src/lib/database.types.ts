@@ -213,7 +213,7 @@ export type SessionFormation = Timestamps & {
   created_by: string | null;
 };
 /** Nature d'un document produit depuis un plan (détermine la pièce du dossier). */
-export type PlanPdfKind = 'plan' | 'demande' | 'convention' | 'emargement' | 'attestation';
+export type PlanPdfKind = 'plan' | 'demande' | 'convention' | 'emargement' | 'attestation' | 'attestation_fifpl';
 export type PlanPdf = {
   id: string; plan_id: string | null; titre: string; apprenant: string | null;
   organisme: string | null; fichier_url: string | null; created_by: string | null; created_at: string;

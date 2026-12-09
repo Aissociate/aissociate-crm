@@ -126,6 +126,75 @@ describe('outils métier', () => {
     expect(db.tables.dossier_pieces.length).toBeGreaterThan(5);
   });
 
+  describe('convocations', () => {
+    const tables = {
+      sessions_formation: [{ id: 's1', titre: 'IA au quotidien', date_debut: '2026-12-15T09:00:00' }],
+      session_participants: [
+        { id: 'p1', session_id: 's1', contact_id: 'c1', nom: 'Martin', prenom: 'Cyril' },
+        { id: 'p2', session_id: 's1', contact_id: 'c2', nom: 'Hoarau', prenom: 'Marie' },
+      ],
+      qualiopi_dossier_docs: [
+        { id: 'l1', session_id: 's1', participant_id: 'p1', type_doc: 'convocation' },
+        { id: 'l2', session_id: 's1', participant_id: 'p2', type_doc: 'convocation' },
+        { id: 'l3', session_id: 's1', participant_id: 'p1', type_doc: 'attestation_fin' },
+      ],
+    };
+    const fonctions = () => {
+      const appels: { url: string; corps: Record<string, unknown> }[] = [];
+      globalThis.fetch = (async (url: string, init: { body: string }) => {
+        const corps = JSON.parse(init.body);
+        appels.push({ url, corps });
+        return { ok: true, status: 200, json: async () => ({ ok: true, path: `s1/convocation-${corps.docId}.pdf`, bucket: 'qualiopi' }) } as Response;
+      }) as unknown as typeof fetch;
+      return appels;
+    };
+
+    it('annonce les stagiaires convoqués', async () => {
+      const d = await decrireMetier(ctx(fauxDb(tables)), 'proposer_generation_document', { type: 'convocation', session_id: 's1' });
+      expect(d).toContain('les 2 convocations');
+      expect(d).toContain('Cyril Martin');
+      expect(d).toContain('IA au quotidien');
+    });
+
+    it('refuse une session sans stagiaire ou un contact non inscrit', async () => {
+      const vide = fauxDb({ sessions_formation: tables.sessions_formation });
+      expect(await decrireMetier(ctx(vide), 'proposer_generation_document', { type: 'convocation', session_id: 's1' }))
+        .toEqual({ erreur: expect.stringContaining('Aucun stagiaire') });
+      expect(await decrireMetier(ctx(fauxDb(tables)), 'proposer_generation_document', { type: 'convocation', session_id: 's1', contact_id: 'c9' }))
+        .toEqual({ erreur: expect.stringContaining("n'est pas inscrit") });
+      expect(await decrireMetier(ctx(fauxDb(tables)), 'proposer_generation_document', { type: 'convocation' }))
+        .toEqual({ erreur: expect.stringContaining('introuvable') });
+    });
+
+    it('produit une convocation par stagiaire, après avoir préparé le dossier Qualiopi', async () => {
+      const appels = fonctions();
+      const db = fauxDb(tables);
+      const r = await executerMetier(exec(db), 'proposer_generation_document', { type: 'convocation', session_id: 's1' });
+      expect(db.appelsRpc).toEqual([{ nom: 'qualiopi_prepare_session', args: { p_session: 's1' } }]);
+      expect(appels.map((a) => a.url)).toEqual(['http://local/functions/v1/qualiopi-doc', 'http://local/functions/v1/qualiopi-doc']);
+      expect(appels.map((a) => a.corps.docId).sort()).toEqual(['l1', 'l2']);
+      expect(r).toMatchObject({ ok: true, entite: 'sessions_formation', entite_id: 's1' });
+      expect((r as { resultat: { convocations: unknown[] } }).resultat.convocations).toHaveLength(2);
+    });
+
+    it('réunit plusieurs stagiaires sur une seule convocation quand on le demande', async () => {
+      const appels = fonctions();
+      const args = { type: 'convocation', session_id: 's1', groupee: true, contact_ids: ['c1', 'c2'] };
+      expect(await decrireMetier(ctx(fauxDb(tables)), 'proposer_generation_document', args)).toContain('une convocation commune à 2 stagiaires');
+      const r = await executerMetier(exec(fauxDb(tables)), 'proposer_generation_document', args);
+      expect(appels).toHaveLength(1);
+      expect((appels[0].corps.docIds as string[]).sort()).toEqual(['l1', 'l2']);
+      expect(r).toMatchObject({ ok: true, resultat: { convocation_commune: { stagiaires: ['Cyril Martin', 'Marie Hoarau'] } } });
+    });
+
+    it('se limite au stagiaire demandé', async () => {
+      const appels = fonctions();
+      const r = await executerMetier(exec(fauxDb(tables)), 'proposer_generation_document', { type: 'convocation', session_id: 's1', contact_id: 'c2' });
+      expect(appels.map((a) => a.corps.docId)).toEqual(['l2']);
+      expect(r).toMatchObject({ ok: true, resultat: { convocations: [{ stagiaire: 'Marie Hoarau', fichier: 's1/convocation-l2.pdf' }] } });
+    });
+  });
+
   it("laisse la main à index.ts pour les outils qu'il ne connaît pas", async () => {
     expect(await executerMetier(exec(fauxDb()), 'proposer_note_contact', {})).toBeNull();
     expect(await decrireMetier(ctx(fauxDb()), 'proposer_note_contact', {})).toBeNull();

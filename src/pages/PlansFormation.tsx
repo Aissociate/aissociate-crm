@@ -40,7 +40,11 @@ const AGEFICE_DOCS: { kind: AgeficeKind; label: string; etape: string; piece: st
 const PIECE_POUR: Record<string, string> = {
   plan: 'Programme de formation',
   ...Object.fromEntries(AGEFICE_DOCS.map((d) => [d.kind, d.piece])),
+  // Attestation FIF PL : produite depuis le dossier client (étape Clôture).
+  attestation_fifpl: "Attestation d'assiduité",
 };
+const FIFPL_DOC = { kind: 'attestation_fifpl', label: 'Attestation de présence et de règlement FIF PL', etape: 'Après — FIF PL' };
+const docDe = (kind: string) => AGEFICE_DOCS.find((a) => a.kind === kind) ?? (kind === FIFPL_DOC.kind ? FIFPL_DOC : undefined);
 const empty = (): Partial<PlanFormation> => ({
   nom: '', formation_id: null, contact_id: null, entreprise_id: null, financeur_id: null,
   objectifs: '', contenu: [], duree_heures: 0, modalite: 'presentiel', statut: 'brouillon', version: 1, dossier_id: null,
@@ -310,7 +314,7 @@ export default function PlansFormation() {
                 <td className="px-4 py-3">
                   <span className="font-medium text-fg">{d.titre}</span>
                   {d.kind && d.kind !== 'plan' && (
-                    <Badge tone="info" className="ml-2">{AGEFICE_DOCS.find((a) => a.kind === d.kind)?.etape ?? d.kind}</Badge>
+                    <Badge tone="info" className="ml-2">{docDe(d.kind)?.etape ?? d.kind}</Badge>
                   )}
                 </td>
                 <td className="px-4 py-3 text-muted">{d.apprenant || '—'}</td>
@@ -325,7 +329,7 @@ export default function PlansFormation() {
                       cibles={d.kind === 'convention' ? dossiersConvention(planOf(d.plan_id)) : undefined}
                       dossiers={dossiers.data} fichierUrl={d.fichier_url} sourceBucket="plans"
                       pieceLibelle={PIECE_POUR[d.kind] ?? 'Programme de formation'}
-                      documentLabel={(AGEFICE_DOCS.find((a) => a.kind === d.kind)?.label ?? 'plan de formation').toLowerCase()}
+                      documentLabel={(docDe(d.kind)?.label ?? 'plan de formation').toLowerCase()}
                       onDone={() => dossiers.refresh()}
                     />
                     {(() => {

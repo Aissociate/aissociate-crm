@@ -73,6 +73,19 @@ describe("convocation", () => {
     expect(t).toContain("lien de connexion");
     expect(t).toContain("À distance");
   });
+  it("liste plusieurs stagiaires sur une convocation groupée", () => {
+    const deux = [{ prenom: "Jean", nom: "Martin", civilite: "M." }, { prenom: "Marie", nom: "Hoarau", civilite: "Mme" }];
+    const m = modeleDocument("convocation", { ...base, participants: deux })!;
+    const tableau = m.blocs[0];
+    expect(tableau.type === "tableau" && tableau.lignes[0]).toEqual(["Bénéficiaires", "Jean MARTIN\nMarie HOARAU"]);
+    expect(texte(m)).toContain("Mesdames, Messieurs, vous êtes convoqués à la formation");
+    expect(texte(m)).not.toContain("Monsieur MARTIN");
+    const femmes = modeleDocument("convocation", { ...base, participants: [deux[1], { prenom: "Léa", nom: "Payet", civilite: "Mme" }] })!;
+    expect(texte(femmes)).toContain("Mesdames, vous êtes convoquées");
+    // Un seul nom : convocation individuelle habituelle.
+    const seul = modeleDocument("convocation", { ...base, participants: [deux[0]] })!;
+    expect(texte(seul)).toContain("Monsieur MARTIN, vous êtes convoqué à");
+  });
   it("omet les objectifs absents sans laisser de section vide", () => {
     const m = modeleDocument("convocation", { ...base, formation: { ...base.formation, objectifs: null } })!;
     expect(texte(m)).not.toContain("Objectifs pédagogiques");

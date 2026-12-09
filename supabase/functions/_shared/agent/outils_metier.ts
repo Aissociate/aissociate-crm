@@ -49,7 +49,7 @@ const fullName = (p: string | null | undefined, n: string | null | undefined) =>
 const DEVIS_STATUTS = ["brouillon", "envoye", "accepte", "refuse", "expire"];
 const FACTURE_STATUTS = ["brouillon", "envoyee", "payee", "annulee"];
 const DEMIS = { matin: "Matin", apres_midi: "Après-midi" } as const;
-const TYPES_DOCUMENT = ["devis_pdf", "facture_pdf", "agefice_demande", "convention", "feuille_emargement", "attestation_assiduite"];
+const TYPES_DOCUMENT = ["devis_pdf", "facture_pdf", "agefice_demande", "convention", "feuille_emargement", "attestation_assiduite", "convocation"];
 const AGEFICE: Record<string, string> = {
   agefice_demande: "demande", convention: "convention",
   feuille_emargement: "emargement", attestation_assiduite: "attestation",
@@ -172,10 +172,13 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         objectifs: { type: "string" },
       }, ["contact_id", "formation_id"]);
     tool("proposer_generation_document",
-      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id), ou un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité.",
+      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session.",
       {
         type: { type: "string", enum: TYPES_DOCUMENT },
         devis_id: { type: "string" }, facture_id: { type: "string" }, plan_id: { type: "string" },
+        session_id: { type: "string", description: "Requis pour une convocation" },
+        contact_ids: { type: "array", items: { type: "string" }, description: "Convocation : limiter à ces stagiaires (défaut : tous les inscrits)" },
+        groupee: { type: "boolean", description: "Convocation : true = un seul PDF pour tous les stagiaires retenus ; false (défaut) = un PDF par stagiaire" },
       }, ["type"]);
   }
   if (on("agenda")) {
@@ -390,6 +393,19 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
         const { data } = await db.from("factures").select("numero").eq("id", String(a.facture_id ?? "")).maybeSingle();
         return data ? `Générer le PDF de la facture ${data.numero}` : introuvable("Facture");
       }
+      if (type === "convocation") {
+        const { data: s } = await db.from("sessions_formation").select("titre, date_debut").eq("id", String(a.session_id ?? "")).maybeSingle();
+        if (!s) return introuvable("Session (requise pour une convocation)");
+        const voulus = contactsVoulus(a);
+        const { stagiaires, absents } = await stagiairesConvoques(db, String(a.session_id), voulus);
+        if (absents.length) return { erreur: `${absents.length > 1 ? "Ces contacts ne sont pas inscrits" : "Ce contact n'est pas inscrit"} à cette session (${absents.join(", ")}) : inscrivez-${absents.length > 1 ? "les" : "le"} d'abord.` };
+        if (!stagiaires.length) return { erreur: "Aucun stagiaire inscrit à cette session : inscrivez-les d'abord." };
+        const noms = stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom");
+        const qui = noms.length === 1 ? `la convocation de ${noms[0]}`
+          : a.groupee === true ? `une convocation commune à ${noms.length} stagiaires (${noms.join(", ")})`
+          : `les ${noms.length} convocations (${noms.join(", ")})`;
+        return `Générer ${qui} pour la session « ${s.titre} » du ${String(s.date_debut ?? "").slice(0, 10)}`;
+      }
       if (!AGEFICE[type]) return { erreur: `Type de document inconnu : ${type}` };
       const { data } = await db.from("plans_formation").select("nom").eq("id", String(a.plan_id ?? "")).maybeSingle();
       if (!data) return introuvable("Plan de formation (requis pour un document AGEFICE)");
@@ -450,6 +466,77 @@ async function appelFonction(x: ExecMetier, nom: string, body: unknown): Promise
   const data = await resp.json().catch(() => null) as Record<string, unknown> | null;
   if (!resp.ok || data?.error) return { ok: false, data, erreur: `${nom} : ${String(data?.error ?? resp.status)}` };
   return { ok: true, data };
+}
+
+type Stagiaire = { id: string; contact_id: string | null; nom: string | null; prenom: string | null };
+
+/** Contacts demandés pour une convocation (contact_ids, ou l'ancien contact_id seul). */
+function contactsVoulus(a: Record<string, unknown>): string[] {
+  const ids = Array.isArray(a.contact_ids) ? a.contact_ids.map(String) : [];
+  if (a.contact_id) ids.push(String(a.contact_id));
+  return [...new Set(ids.filter(Boolean))];
+}
+
+/** Stagiaires d'une session à convoquer : tous les inscrits, ou ceux des contacts donnés (`absents` : contacts non inscrits). */
+async function stagiairesConvoques(db: SupabaseClient, sessionId: string, contactIds: string[]): Promise<{ stagiaires: Stagiaire[]; absents: string[] }> {
+  const { data } = await db.from("session_participants").select("id, contact_id, nom, prenom").eq("session_id", sessionId).order("nom");
+  const tous = (data ?? []) as Stagiaire[];
+  if (!contactIds.length) return { stagiaires: tous, absents: [] };
+  return {
+    stagiaires: tous.filter((p) => !!p.contact_id && contactIds.includes(p.contact_id)),
+    absents: contactIds.filter((id) => !tous.some((p) => p.contact_id === id)),
+  };
+}
+
+/**
+ * Convocations d'une session : une par stagiaire, produites par qualiopi-doc
+ * (même modèle que les pages Qualiopi et dossier) et rangées dans la checklist
+ * Qualiopi, dont les lignes sont créées au besoin.
+ */
+async function genererConvocations(x: ExecMetier, sessionId: string, contactIds: string[], groupee: boolean): Promise<Res> {
+  const { db } = x;
+  const { stagiaires } = await stagiairesConvoques(db, sessionId, contactIds);
+  if (!stagiaires.length) return { ok: false, erreur: "Aucun stagiaire inscrit à cette session." };
+  const { error: eP } = await db.rpc("qualiopi_prepare_session", { p_session: sessionId });
+  if (eP) return { ok: false, erreur: `Préparation du dossier Qualiopi : ${eP.message}` };
+  const { data: lignes, error: eL } = await db.from("qualiopi_dossier_docs").select("id, participant_id")
+    .eq("session_id", sessionId).eq("type_doc", "convocation");
+  if (eL) return { ok: false, erreur: eL.message };
+  const rangement = "Dossier Qualiopi de la session (page Qualiopi › Dossiers de formation, ou onglet Parcours du dossier client)";
+
+  // Convocation commune : un seul PDF, rattaché à la ligne de chaque stagiaire.
+  if (groupee && stagiaires.length > 1) {
+    const sansLigne = stagiaires.filter((p) => !(lignes ?? []).some((l) => l.participant_id === p.id));
+    if (sansLigne.length) return { ok: false, erreur: `Pas de ligne « Convocation » dans le dossier Qualiopi pour : ${sansLigne.map((p) => fullName(p.prenom, p.nom)).join(", ")}` };
+    const docIds = stagiaires.map((p) => (lignes ?? []).find((l) => l.participant_id === p.id)!.id);
+    const r = await appelFonction(x, "qualiopi-doc", { docIds });
+    if (!r.ok) return { ok: false, erreur: r.erreur! };
+    return {
+      ok: true, entite: "sessions_formation", entite_id: sessionId,
+      resultat: {
+        convocation_commune: { stagiaires: stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom"), fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" },
+        rangement,
+      },
+    };
+  }
+
+  const produites: { stagiaire: string; fichier: unknown; bucket: unknown }[] = [];
+  const echecs: string[] = [];
+  for (const p of stagiaires) {
+    const nom = fullName(p.prenom, p.nom) || "stagiaire sans nom";
+    const ligne = (lignes ?? []).find((l) => l.participant_id === p.id);
+    if (!ligne) { echecs.push(`${nom} : pas de ligne « Convocation » dans le dossier Qualiopi`); continue; }
+    const r = await appelFonction(x, "qualiopi-doc", { docId: ligne.id });
+    if (r.ok) produites.push({ stagiaire: nom, fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" });
+    else echecs.push(`${nom} : ${r.erreur}`);
+  }
+  if (!produites.length) return { ok: false, erreur: echecs.join(" ; ") };
+  return {
+    ok: true, entite: "sessions_formation", entite_id: sessionId,
+    resultat: {
+      convocations: produites, ...(echecs.length ? { echecs } : {}), rangement,
+    },
+  };
 }
 
 async function moi(db: SupabaseClient): Promise<string | null> {
@@ -619,6 +706,8 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
         const r = await appelFonction(x, "generate-facture", { factureId: String(a.facture_id) });
         return r.ok ? { ok: true, entite: "factures", entite_id: String(a.facture_id), resultat: r.data } : { ok: false, erreur: r.erreur! };
       }
+      if (type === "convocation") return await genererConvocations(x, String(a.session_id), contactsVoulus(a), a.groupee === true);
+      if (!AGEFICE[type]) return { ok: false, erreur: `Type de document inconnu : ${type}` };
       const r = await appelFonction(x, "generate-agefice", { planId: String(a.plan_id), type: AGEFICE[type], userId: await moi(db) });
       return r.ok ? { ok: true, entite: "plans_formation", entite_id: String(a.plan_id), resultat: r.data } : { ok: false, erreur: r.erreur! };
     }
