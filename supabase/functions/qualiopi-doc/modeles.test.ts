@@ -73,6 +73,23 @@ describe("convocation", () => {
     expect(t).toContain("lien de connexion");
     expect(t).toContain("À distance");
   });
+  it("reprend le lien de visioformation quand la session en a un", () => {
+    const lien = "https://meet.jit.si/Aissociate-SessionTest-abcdefghjkmn";
+    const m = modeleDocument("convocation", { ...base, session: { ...base.session, modalite: "distanciel", lieu: "", lien_visio: lien } })!;
+    const tableau = m.blocs[0];
+    expect(tableau.type === "tableau" && tableau.lignes.find((l) => l[0] === "Visioconférence")?.[1]).toBe(lien);
+    expect(tableau.type === "tableau" && tableau.lignes.find((l) => l[0] === "Lieu")?.[1]).toBe("À distance (visioconférence)");
+    expect(texte(m)).toContain(`en visioconférence à l'adresse ${lien}`);
+    expect(texte(m)).not.toContain("vous sera communiqué");
+    // Mixte : le lieu reste celui de la salle, la visio s'ajoute pour les séquences à distance.
+    const mixte = modeleDocument("convocation", { ...base, session: { ...base.session, modalite: "mixte", lien_visio: lien } })!;
+    expect(texte(mixte)).toContain("Salle A, Saint-Denis");
+    expect(texte(mixte)).toContain("Pour les séquences à distance");
+    // Un lien qui n'est pas une adresse web n'est jamais imprimé.
+    const faux = modeleDocument("convocation", { ...base, session: { ...base.session, modalite: "distanciel", lieu: "", lien_visio: "javascript:alert(1)" } })!;
+    expect(texte(faux)).not.toContain("javascript:");
+    expect(texte(modeleDocument("livret_accueil", { ...base, session: { ...base.session, modalite: "distanciel", lien_visio: lien } })!)).toContain(lien);
+  });
   it("liste plusieurs stagiaires sur une convocation groupée", () => {
     const deux = [{ prenom: "Jean", nom: "Martin", civilite: "M." }, { prenom: "Marie", nom: "Hoarau", civilite: "Mme" }];
     const m = modeleDocument("convocation", { ...base, participants: deux })!;

@@ -8,7 +8,7 @@
 export type Org = Record<string, string | undefined>;
 export type DonneesDoc = {
   org: Org;
-  session: { titre?: string | null; date_debut?: string | null; date_fin?: string | null; lieu?: string | null; modalite?: string | null; formateur?: string | null };
+  session: { titre?: string | null; date_debut?: string | null; date_fin?: string | null; lieu?: string | null; modalite?: string | null; formateur?: string | null; lien_visio?: string | null };
   formation: { intitule?: string | null; objectifs?: string | null; prerequis?: string | null; duree_heures?: number | null; modalite?: string | null } | null;
   participant: { prenom?: string | null; nom?: string | null; civilite?: string | null } | null;
   /** Convocation groupée : plusieurs stagiaires sur le même document (prime sur `participant` dès deux noms). */
@@ -116,12 +116,21 @@ function ctx(d: DonneesDoc) {
   const orgNom = (d.org.nom || "Aissociate").toUpperCase();
   const adresse = [d.org.adresse, [d.org.code_postal, d.org.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const modaliteCode = String(d.session.modalite || d.formation?.modalite || "presentiel");
+  // Salle de visioformation : reprise telle quelle si c'est bien une adresse web.
+  const visio = /^https?:\/\/\S+$/i.test(d.session.lien_visio?.trim() ?? "") ? d.session.lien_visio!.trim() : "";
+  const aDistance = modaliteCode === "distanciel" || modaliteCode === "e-learning";
   return {
+    visio,
     orgNom, adresse,
     intitule: d.formation?.intitule || d.session.titre || "……………",
     dates: datesLisibles(d.jours),
     duree: dureeLisible(d.formation?.duree_heures, d.jours.length),
-    lieu: d.session.lieu?.trim() || (modaliteCode === "distanciel" ? "À distance (lien de connexion communiqué avant la formation)" : "……………"),
+    lieu: d.session.lieu?.trim() || (aDistance ? (visio ? "À distance (visioconférence)" : "À distance (lien de connexion communiqué avant la formation)") : "……………"),
+    // Ligne « Visioconférence » des tableaux, seulement quand la salle existe.
+    ligneVisio: (visio ? [["Visioconférence", visio]] : []) as [string, string][],
+    consigneVisio: visio
+      ? `La formation se suit en visioconférence à l'adresse ${visio} : ouvrez ce lien dans votre navigateur (Chrome, Edge, Firefox ou Safari) ou dans l'application Jitsi Meet, sans compte à créer. Connectez-vous quelques minutes avant le début, avec un micro, une caméra et une connexion stable.`
+      : "Le lien de connexion vous sera communiqué avant le début de la première journée.",
     formateur: d.session.formateur?.trim() || "……………",
     modalite: MODALITES[modaliteCode] ?? modaliteCode,
     presentiel: modaliteCode !== "distanciel" && modaliteCode !== "e-learning",
@@ -165,8 +174,8 @@ export function modeleDocument(type: string, d: DonneesDoc): Modele | null {
       return {
         titre: "Convocation à une formation", signature: false,
         blocs: [
-          { type: "tableau", lignes: [groupe ? ["Bénéficiaires", groupe.map(nomComplet).join("\n")] : ["Bénéficiaire", benef], ["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Lieu", c.lieu], ["Formateur", c.formateur]] },
-          { type: "section", titre: "Objet", paragraphes: [{ texte: `${adresse} à la formation mentionnée ci-dessus, organisée par ${c.orgNom}. ${c.presentiel ? "Merci de vous présenter sur le lieu de formation quelques minutes avant le début de la première journée." : "Le lien de connexion vous sera communiqué avant le début de la première journée."}` }] },
+          { type: "tableau", lignes: [groupe ? ["Bénéficiaires", groupe.map(nomComplet).join("\n")] : ["Bénéficiaire", benef], ["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Lieu", c.lieu], ...c.ligneVisio, ["Formateur", c.formateur]] },
+          { type: "section", titre: "Objet", paragraphes: [{ texte: `${adresse} à la formation mentionnée ci-dessus, organisée par ${c.orgNom}. ${c.presentiel ? "Merci de vous présenter sur le lieu de formation quelques minutes avant le début de la première journée." : c.consigneVisio}` }, ...(c.presentiel && c.visio ? [{ texte: `Pour les séquences à distance : ${c.consigneVisio}` }] : [])] },
           ...(c.objectifs ? [{ type: "section" as const, titre: "Objectifs pédagogiques", paragraphes: [{ texte: c.objectifs }] }] : []),
           { type: "section", titre: "Prérequis et modalités pédagogiques", paragraphes: [
             { gras: "Prérequis :", texte: c.prerequis },
@@ -183,12 +192,13 @@ export function modeleDocument(type: string, d: DonneesDoc): Modele | null {
       return {
         titre: "Livret d'accueil du stagiaire", signature: false,
         blocs: [
-          { type: "tableau", lignes: [["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Modalité", majuscule(c.modalite)], ["Lieu", c.lieu], ["Formateur", c.formateur]] },
+          { type: "tableau", lignes: [["Formation", c.intitule], ["Dates", c.dates], ["Horaires", HORAIRES], ["Durée", c.duree], ["Modalité", majuscule(c.modalite)], ["Lieu", c.lieu], ...c.ligneVisio, ["Formateur", c.formateur]] },
           { type: "section", titre: "Bienvenue", paragraphes: [{ texte: `Toute l'équipe de ${c.orgNom} vous souhaite la bienvenue. Ce livret vous présente l'organisation de votre formation, vos interlocuteurs et vos droits. Conservez-le pendant toute la durée de votre parcours.` }] },
           ...(c.objectifs ? [{ type: "section" as const, titre: "Objectifs pédagogiques", paragraphes: [{ texte: c.objectifs }] }] : []),
           { type: "section", titre: "Organisation pratique", paragraphes: [
             { texte: "Chaque journée se déroule de 09h00 à 17h00, avec une pause méridienne de 12h30 à 13h30." },
-            { texte: c.presentiel ? "Merci de prévoir un ordinateur portable permettant de réaliser les exercices et travaux pratiques, et de vous présenter quelques minutes avant le début de la première journée." : "Le lien de connexion vous est communiqué avant la formation. Prévoyez un ordinateur avec micro, caméra et une connexion stable." },
+            { texte: c.presentiel ? "Merci de prévoir un ordinateur portable permettant de réaliser les exercices et travaux pratiques, et de vous présenter quelques minutes avant le début de la première journée." : (c.visio ? c.consigneVisio : "Le lien de connexion vous est communiqué avant la formation. Prévoyez un ordinateur avec micro, caméra et une connexion stable.") },
+            ...(c.presentiel && c.visio ? [{ texte: `Pour les séquences à distance : ${c.consigneVisio}` }] : []),
           ] },
           { type: "section", titre: "Déroulement et suivi de votre parcours", paragraphes: [
             { gras: "Avant :", texte: "un questionnaire de positionnement recueille vos attentes et votre niveau, pour adapter la formation." },

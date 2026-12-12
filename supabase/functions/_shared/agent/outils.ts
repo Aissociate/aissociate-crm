@@ -298,7 +298,7 @@ export async function runReadTool(ctx: Ctx, name: string, a: Record<string, unkn
     case "lister_sessions": {
       const today = new Date().toISOString().slice(0, 10);
       let q = db.from("sessions_formation")
-        .select("id, titre, date_debut, date_fin, lieu, modalite, formateur")
+        .select("id, titre, date_debut, date_fin, lieu, modalite, lien_visio, formateur")
         .order("date_debut", { ascending: true }).limit(100);
       if (a.periode === "a_venir" || !a.periode) q = q.gte("date_debut", today);
       if (a.periode === "passees") q = q.lt("date_debut", today);
