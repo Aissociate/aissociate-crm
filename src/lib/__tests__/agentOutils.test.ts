@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { appliquerAnnulation, instantane, planAnnulation } from '../../../supabase/functions/agent/annulation';
 import { decrireMetier, executerMetier, type CtxMetier } from '../../../supabase/functions/_shared/agent/outils_metier';
+import { decrirePiecesJointes, listerPiecesJointes } from '../../../supabase/functions/_shared/agent/pieces_jointes';
 import { MODELE_STT_DEFAUT, MODELE_STT_SECOURS, transcrire } from '../../../supabase/functions/_shared/stt';
 import { fauxDb, type FauxDb } from './fauxSupabase';
 
@@ -192,6 +193,40 @@ describe('outils métier', () => {
       const r = await executerMetier(exec(fauxDb(tables)), 'proposer_generation_document', { type: 'convocation', session_id: 's1', contact_id: 'c2' });
       expect(appels.map((a) => a.corps.docId)).toEqual(['l2']);
       expect(r).toMatchObject({ ok: true, resultat: { convocations: [{ stagiaire: 'Marie Hoarau', fichier: 's1/convocation-l2.pdf' }] } });
+    });
+  });
+
+  describe('pièces jointes du dossier Qualiopi', () => {
+    const tables = {
+      session_participants: [
+        { id: 'p1', session_id: 's1', contact_id: 'c1' },
+        { id: 'p2', session_id: 's1', contact_id: 'c2' },
+      ],
+      qualiopi_dossier_docs: [
+        { id: 'l1', session_id: 's1', participant_id: 'p1', type_doc: 'convocation', libelle: 'Convocation', bucket: 'qualiopi', fichier_url: 's1/convocation-l1.pdf', session_participants: { prenom: 'Cyril', nom: 'Martin' }, sessions_formation: { titre: 'IA' } },
+        { id: 'l2', session_id: 's1', participant_id: 'p2', type_doc: 'convocation', libelle: 'Convocation', bucket: 'qualiopi', fichier_url: 's1/convocation-l2.pdf', session_participants: { prenom: 'Marie', nom: 'Hoarau' } },
+        { id: 'l3', session_id: 's1', participant_id: null, type_doc: 'livret_accueil', libelle: "Livret d'accueil apprenant", bucket: 'qualiopi', fichier_url: 's1/livret_accueil-l3.pdf' },
+        { id: 'l4', session_id: 's1', participant_id: null, type_doc: 'convention', libelle: 'Convention de formation', bucket: 'plans', fichier_url: 'x/convention.pdf' },
+        { id: 'l5', session_id: 's1', participant_id: 'p1', type_doc: 'attestation_fin', libelle: 'Attestation de fin de formation', bucket: 'qualiopi', fichier_url: null },
+      ],
+    };
+
+    it('liste la convocation du stagiaire et les pièces communes, pas celles des autres', async () => {
+      const pieces = await listerPiecesJointes(client(fauxDb(tables)), { contact_id: 'c1' });
+      expect(pieces.map((p) => p.cle)).toEqual(['qualiopi:l1', 'qualiopi:l3']);
+      expect(pieces[0]).toMatchObject({ nom: 'Convocation - Cyril MARTIN.pdf', origine: 'Dossier Qualiopi · session IA' });
+      expect(await listerPiecesJointes(client(fauxDb(tables)), { contact_id: 'c1', recherche: 'convocation' })).toHaveLength(1);
+    });
+
+    it('accepte la clé dans un email et refuse une pièce sans fichier', async () => {
+      const r = await decrirePiecesJointes(client(fauxDb(tables)), ['qualiopi:l1', 'qualiopi:l5']);
+      expect(r.pieces.map((p) => p.cle)).toEqual(['qualiopi:l1']);
+      expect(r.rejetees).toEqual(['qualiopi:l5']);
+    });
+
+    it('nomme sans stagiaire une convocation commune', async () => {
+      const db = fauxDb({ ...tables, qualiopi_dossier_docs: [{ ...tables.qualiopi_dossier_docs[0], fichier_url: 's1/convocation-groupe-l1.pdf' }] });
+      expect((await listerPiecesJointes(client(db), { contact_id: 'c1' }))[0].nom).toBe('Convocation.pdf');
     });
   });
 

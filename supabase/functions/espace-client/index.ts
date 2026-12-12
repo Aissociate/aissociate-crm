@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
     const sessionIds = [...new Set((participations ?? []).map((p) => p.session_id))];
     const { data: sessions } = sessionIds.length
       ? await sb.from("sessions_formation")
-          .select("id, titre, date_debut, date_fin, lieu, modalite, formateur")
+          .select("id, titre, date_debut, date_fin, lieu, modalite, lien_visio, formateur")
           .in("id", sessionIds).order("date_debut", { ascending: false })
       : { data: [] };
 

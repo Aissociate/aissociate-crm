@@ -13,6 +13,7 @@
 // index.ts garde ainsi la main sur ses propres outils.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { journaliserEmail } from "../journal_email.ts";
+import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from "../visio.ts";
 
 export type DroitsMetier = {
   contacts?: boolean; dossiers?: boolean; formations?: boolean; pipeline?: boolean;
@@ -172,7 +173,7 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         objectifs: { type: "string" },
       }, ["contact_id", "formation_id"]);
     tool("proposer_generation_document",
-      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session.",
+      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire.",
       {
         type: { type: "string", enum: TYPES_DOCUMENT },
         devis_id: { type: "string" }, facture_id: { type: "string" }, plan_id: { type: "string" },
@@ -183,11 +184,12 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
   }
   if (on("agenda")) {
     tool("proposer_creation_session",
-      "Propose de planifier une session de formation.",
+      "Propose de planifier une session de formation. En distanciel ou mixte, un lien de visioformation Jitsi Meet est généré à la création (sauf si lien_visio est fourni) ; fiche_session le restitue.",
       {
         titre: { type: "string" }, formation_id: { type: "string" }, dossier_id: { type: "string" },
         date_debut: { type: "string", description: "AAAA-MM-JJTHH:MM" }, date_fin: { type: "string", description: "AAAA-MM-JJTHH:MM" },
         lieu: { type: "string" }, modalite: { type: "string", enum: ["presentiel", "distanciel", "mixte"] },
+        lien_visio: { type: "string", description: "Lien de visio déjà existant (https://…). Vide : généré automatiquement en distanciel ou mixte." },
         formateur: { type: "string" },
       }, ["titre", "date_debut"]);
     tool("proposer_inscription_session",
@@ -278,7 +280,7 @@ export async function lireMetier(ctx: CtxMetier, name: string, a: Record<string,
     case "fiche_session": {
       const id = String(a.session_id);
       const { data: session } = await db.from("sessions_formation")
-        .select("id, titre, formation_id, dossier_id, date_debut, date_fin, lieu, modalite, formateur, notes").eq("id", id).maybeSingle();
+        .select("id, titre, formation_id, dossier_id, date_debut, date_fin, lieu, modalite, lien_visio, formateur, notes").eq("id", id).maybeSingle();
       if (!session) return { erreur: "Session introuvable (ou hors de votre périmètre)." };
       const [{ data: participants }, { data: creneaux }, { data: evaluations }] = await Promise.all([
         db.from("session_participants").select("id, contact_id, nom, prenom, email, statut").eq("session_id", id).order("nom"),
@@ -417,7 +419,7 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
     }
     case "proposer_creation_session": {
       if (a.formation_id && !(await libelleFormation(db, a.formation_id))) return introuvable("Formation");
-      return `Planifier la session « ${a.titre} » le ${String(a.date_debut).replace("T", " à ")}${a.lieu ? ` — ${a.lieu}` : ""}${a.modalite ? ` (${a.modalite})` : ""}`;
+      return `Planifier la session « ${a.titre} » le ${String(a.date_debut).replace("T", " à ")}${a.lieu ? ` — ${a.lieu}` : ""}${a.modalite ? ` (${a.modalite})` : ""}${a.lien_visio ? ` — visio : ${a.lien_visio}` : modaliteAvecVisio(str(a.modalite)) ? " — lien de visioformation Jitsi généré à la création" : ""}`;
     }
     case "proposer_inscription_session": {
       const who = await libelleContact(db, a.contact_id); if (!who) return introuvable("Contact");
@@ -514,20 +516,20 @@ async function genererConvocations(x: ExecMetier, sessionId: string, contactIds:
     return {
       ok: true, entite: "sessions_formation", entite_id: sessionId,
       resultat: {
-        convocation_commune: { stagiaires: stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom"), fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" },
+        convocation_commune: { stagiaires: stagiaires.map((p) => fullName(p.prenom, p.nom) || "stagiaire sans nom"), fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi", cle_piece_jointe: `qualiopi:${docIds[0]}` },
         rangement,
       },
     };
   }
 
-  const produites: { stagiaire: string; fichier: unknown; bucket: unknown }[] = [];
+  const produites: { stagiaire: string; fichier: unknown; bucket: unknown; cle_piece_jointe: string }[] = [];
   const echecs: string[] = [];
   for (const p of stagiaires) {
     const nom = fullName(p.prenom, p.nom) || "stagiaire sans nom";
     const ligne = (lignes ?? []).find((l) => l.participant_id === p.id);
     if (!ligne) { echecs.push(`${nom} : pas de ligne « Convocation » dans le dossier Qualiopi`); continue; }
     const r = await appelFonction(x, "qualiopi-doc", { docId: ligne.id });
-    if (r.ok) produites.push({ stagiaire: nom, fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi" });
+    if (r.ok) produites.push({ stagiaire: nom, fichier: r.data?.path ?? null, bucket: r.data?.bucket ?? "qualiopi", cle_piece_jointe: `qualiopi:${ligne.id}` });
     else echecs.push(`${nom} : ${r.erreur}`);
   }
   if (!produites.length) return { ok: false, erreur: echecs.join(" ; ") };
@@ -712,12 +714,16 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
       return r.ok ? { ok: true, entite: "plans_formation", entite_id: String(a.plan_id), resultat: r.data } : { ok: false, erreur: r.erreur! };
     }
     case "proposer_creation_session": {
+      // Distanciel ou mixte : la salle Jitsi est prête dès la création (le lien suffit à l'ouvrir).
+      const lienVisio = lienVisioValide(str(a.lien_visio))
+        ?? (modaliteAvecVisio(str(a.modalite)) ? genererLienVisio(String(a.titre)) : null);
       const { data, error } = await db.from("sessions_formation").insert({
         titre: String(a.titre), formation_id: str(a.formation_id), dossier_id: str(a.dossier_id),
         date_debut: String(a.date_debut), date_fin: str(a.date_fin), lieu: str(a.lieu),
         modalite: str(a.modalite), formateur: str(a.formateur), created_by: await moi(db),
+        ...(lienVisio ? { lien_visio: lienVisio } : {}),
       }).select("id").single();
-      return error ? echec(error) : { ok: true, entite: "sessions_formation", entite_id: data.id };
+      return error ? echec(error) : { ok: true, entite: "sessions_formation", entite_id: data.id, ...(lienVisio ? { resultat: { lien_visio: lienVisio } } : {}) };
     }
     case "proposer_inscription_session": {
       const sessionId = String(a.session_id), contactId = String(a.contact_id);

@@ -8,7 +8,7 @@ import { fr } from 'date-fns/locale';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User,
-  Phone, Mail, CalendarClock, ListTodo, Check,
+  Phone, Mail, CalendarClock, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -16,6 +16,7 @@ import { supabase } from '@/lib/supabase';
 import { PageHeader, Button, Modal, Field, Spinner } from '@/components/ui';
 import { MODALITES } from '@/lib/constants';
 import { fullName } from '@/lib/utils';
+import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visio';
 import type {
   SessionFormation, SessionParticipant, ParticipantStatut, Formation, Contact, Formateur, ContactAction,
 } from '@/lib/database.types';
@@ -49,13 +50,13 @@ const toInput = (iso: string | null | undefined) =>
 type Form = {
   id?: string; titre: string; formation_id: string | null; formateur_id: string | null;
   debut: string; fin: string; lieu: string; modalite: string; formateur: string;
-  couleur: string; notes: string;
+  couleur: string; notes: string; lien_visio: string;
 };
 const emptyForm = (day?: Date): Form => ({
   titre: '', formation_id: null, formateur_id: null,
   debut: day ? `${format(day, 'yyyy-MM-dd')}T09:00` : '',
   fin: day ? `${format(day, 'yyyy-MM-dd')}T17:00` : '',
-  lieu: '', modalite: 'presentiel', formateur: '', couleur: COULEURS[0], notes: '',
+  lieu: '', modalite: 'presentiel', formateur: '', couleur: COULEURS[0], notes: '', lien_visio: '',
 });
 
 export default function Calendrier() {
@@ -92,6 +93,21 @@ export default function Calendrier() {
   const [part, setPart] = useState({ contact_id: '', nom: '', prenom: '', email: '', statut: 'inscrit' as ParticipantStatut });
 
   const set = (k: keyof Form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
+
+  // Visioformation : la salle Jitsi existe dès que son lien est ouvert, il suffit donc de le générer.
+  const [lienCopie, setLienCopie] = useState(false);
+  const lienVisio = lienVisioValide(form.lien_visio);
+  const genererVisio = () => set('lien_visio', genererLienVisio(form.titre));
+  /** Passer en distanciel ou mixte prépare le lien, sans écraser celui déjà saisi. */
+  const changerModalite = (modalite: string) => setForm((f) => ({
+    ...f, modalite,
+    lien_visio: !f.lien_visio.trim() && modaliteAvecVisio(modalite) ? genererLienVisio(f.titre) : f.lien_visio,
+  }));
+  const copierVisio = async () => {
+    if (!lienVisio) return;
+    try { await navigator.clipboard.writeText(lienVisio); setLienCopie(true); setTimeout(() => setLienCopie(false), 1500); }
+    catch { alert(lienVisio); }
+  };
 
   // `month` sert de date de référence pour les trois vues.
   const days = vue === 'mois'
@@ -147,7 +163,7 @@ export default function Calendrier() {
       id: s.id, titre: s.titre, formation_id: s.formation_id, formateur_id: s.formateur_id ?? null,
       debut: toInput(s.date_debut), fin: toInput(s.date_fin),
       lieu: s.lieu ?? '', modalite: s.modalite, formateur: s.formateur ?? '',
-      couleur: s.couleur, notes: s.notes ?? '',
+      couleur: s.couleur, notes: s.notes ?? '', lien_visio: s.lien_visio ?? '',
     });
     await loadParticipants(s.id);
     setOpen(true);
@@ -164,7 +180,7 @@ export default function Calendrier() {
       date_debut: new Date(form.debut).toISOString(),
       date_fin: form.fin ? new Date(form.fin).toISOString() : null,
       lieu: form.lieu || null, modalite: form.modalite, formateur: formateurNom || null,
-      couleur: form.couleur, notes: form.notes || null,
+      couleur: form.couleur, notes: form.notes || null, lien_visio: form.lien_visio.trim() || null,
     };
     if (form.id) {
       const { error } = await supabase.from('sessions_formation').update(payload).eq('id', form.id);
@@ -388,6 +404,7 @@ export default function Calendrier() {
                               <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
                                 {s.lieu && <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{s.lieu}</span>}
                                 {s.modalite && <span>{s.modalite}</span>}
+                                {lienVisioValide(s.lien_visio) && <span className="flex items-center gap-1"><Video className="h-3.5 w-3.5" />Visio</span>}
                                 {s.formateur && <span className="flex items-center gap-1"><User className="h-3.5 w-3.5" />{s.formateur}</span>}
                                 <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{nbInscrits[s.id] ?? 0} participant(s)</span>
                               </span>
@@ -454,7 +471,7 @@ export default function Calendrier() {
             <option value="">—</option>
             {formations.data.map((f) => <option key={f.id} value={f.id}>{f.intitule}</option>)}
           </select></Field>
-          <Field label="Modalité"><select className="input" value={form.modalite} onChange={(e) => set('modalite', e.target.value)}>
+          <Field label="Modalité"><select className="input" value={form.modalite} onChange={(e) => changerModalite(e.target.value)}>
             {MODALITES.map((m) => <option key={m} value={m}>{m}</option>)}
           </select></Field>
           <Field label="Lieu"><input className="input" value={form.lieu} onChange={(e) => set('lieu', e.target.value)} /></Field>
@@ -462,6 +479,32 @@ export default function Calendrier() {
             <option value="">— Non affecté —</option>
             {formateurs.data.map((f) => <option key={f.id} value={f.id}>{fullName(f.prenom, f.nom)}</option>)}
           </select></Field>
+          <div className="col-span-2">
+            <Field label="Visioformation (Jitsi Meet)"
+              hint={lienVisio
+                ? 'Ce lien est repris dans la convocation, le livret d\'accueil et l\'espace client du stagiaire. Sur meet.jit.si, le formateur ouvre la salle en premier et s\'identifie (compte Google, GitHub ou Facebook) ; les stagiaires entrent sans compte.'
+                : form.lien_visio.trim() ? 'Le lien doit commencer par https://' : 'Générez la salle de visio de cette session, ou collez le lien d\'un autre outil.'}>
+              <div className="flex flex-wrap gap-2">
+                <input className="input min-w-0 flex-1" type="url" placeholder="https://meet.jit.si/…" value={form.lien_visio}
+                  onChange={(e) => set('lien_visio', e.target.value)} />
+                {lienVisio ? (
+                  <>
+                    <Button variant="secondary" onClick={() => void copierVisio()} title="Copier le lien">
+                      {lienCopie ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />} {lienCopie ? 'Copié' : 'Copier'}
+                    </Button>
+                    <a href={lienVisio} target="_blank" rel="noopener noreferrer" className="btn-secondary" title="Ouvrir la salle dans un nouvel onglet">
+                      <ExternalLink className="h-4 w-4" /> Ouvrir
+                    </a>
+                    <Button variant="ghost" onClick={() => { if (confirm('Générer un nouveau lien ? L\'ancien ne sera plus celui de la session : pensez à renvoyer la convocation.')) genererVisio(); }} title="Générer un nouveau lien">
+                      <RefreshCw className="h-4 w-4" />
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="secondary" onClick={genererVisio}><Video className="h-4 w-4" /> Générer le lien</Button>
+                )}
+              </div>
+            </Field>
+          </div>
           <div className="col-span-2">
             <Field label="Couleur">
               <div className="flex gap-2">

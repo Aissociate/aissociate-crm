@@ -209,6 +209,8 @@ export type FormateurDocument = {
 export type SessionFormation = Timestamps & {
   id: string; titre: string; formation_id: string | null; dossier_id: string | null;
   date_debut: string; date_fin: string | null; lieu: string | null; modalite: string;
+  /** Salle de visioformation (Jitsi Meet par défaut), pour le distanciel et le mixte. */
+  lien_visio?: string | null;
   formateur: string | null; formateur_id: string | null; couleur: string; notes: string | null;
   created_by: string | null;
 };

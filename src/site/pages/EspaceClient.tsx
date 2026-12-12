@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CalendarDays, FileText, ReceiptText, FolderArchive, ClipboardList, PenLine, CalendarCheck, Download, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { lienVisioValide } from '@/lib/visio';
 
 /**
  * Espace client / apprenant — page publique tokenisée (/espace/:token), hors
@@ -10,7 +11,7 @@ import { supabase } from '@/lib/supabase';
  * tracée côté serveur (Qualiopi).
  */
 
-type Session = { id: string; titre: string; date_debut: string; date_fin: string | null; lieu: string | null; modalite: string; formateur: string | null };
+type Session = { id: string; titre: string; date_debut: string; date_fin: string | null; lieu: string | null; modalite: string; formateur: string | null; lien_visio?: string | null };
 type LigneDoc = { numero?: string; titre?: string; date_emission?: string; date_echeance?: string; statut?: string; total_ht?: number; total_ttc?: number; fichier_url: string | null; created_at?: string };
 type Espace = {
   prenom: string | null; nom: string | null;
@@ -171,12 +172,20 @@ export default function EspaceClient() {
         <Section icon={CalendarDays} titre="Mes sessions de formation" vide={espace.sessions.length === 0}>
           <ul className="divide-y divide-neutral-100">
             {espace.sessions.map((s) => (
-              <li key={s.id} className="py-2.5">
-                <p className="text-sm font-medium text-neutral-800">{s.titre}</p>
-                <p className="text-xs text-neutral-500">
-                  Du {frDateHeure(s.date_debut)}{s.date_fin ? ` au ${frDateHeure(s.date_fin)}` : ''}
-                  {s.lieu ? ` · ${s.lieu}` : ''} · {s.modalite}{s.formateur ? ` · Formateur : ${s.formateur}` : ''}
-                </p>
+              <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-neutral-800">{s.titre}</p>
+                  <p className="text-xs text-neutral-500">
+                    Du {frDateHeure(s.date_debut)}{s.date_fin ? ` au ${frDateHeure(s.date_fin)}` : ''}
+                    {s.lieu ? ` · ${s.lieu}` : ''} · {s.modalite}{s.formateur ? ` · Formateur : ${s.formateur}` : ''}
+                  </p>
+                </div>
+                {lienVisioValide(s.lien_visio) && (
+                  <a href={lienVisioValide(s.lien_visio)!} target="_blank" rel="noopener noreferrer"
+                    className="shrink-0 rounded-xl border border-orange-600 px-3 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-50">
+                    Rejoindre la visio
+                  </a>
+                )}
               </li>
             ))}
           </ul>
