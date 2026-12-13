@@ -25,6 +25,7 @@ import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { chargerContexte, preremplir, produirePdf } from "../_shared/agefice_attestation/contexte.ts";
 import { manquants } from "../_shared/agefice_attestation/champs.ts";
 import { chargerCachet } from "../_shared/cachet.ts";
+import { logoDocuments } from "../_shared/marque.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -734,7 +735,7 @@ Deno.serve(async (req: Request) => {
         || [entreprise?.adresse, [entreprise?.code_postal, entreprise?.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
       return await construireConvention({
-        org, cachet: await chargerCachet(sb, org),
+        org, logo: await logoDocuments(sb), cachet: await chargerCachet(sb, org),
         responsable: {
           civilite: cfg.responsable_civilite, prenom: cfg.responsable_prenom,
           nom: cfg.responsable_nom, qualite: cfg.responsable_qualite,

@@ -32,7 +32,7 @@ export function CarteOrganisme({
         <Field label="Forme juridique" hint="ex. SARL, SAS"><input className="input" value={organisme.forme_juridique ?? ''} onChange={(e) => setOrganisme({ ...organisme, forme_juridique: e.target.value })} /></Field>
         <Field label="Capital social"><input className="input" value={organisme.capital ?? ''} onChange={(e) => setOrganisme({ ...organisme, capital: e.target.value })} /></Field>
         <div className="sm:col-span-2">
-          <Field label="Logo" hint="Affiché en en-tête des devis (PNG/JPG)">
+          <Field label="Logo" hint="Utilisé dans la signature des e-mails. Le logo des documents produits (devis, factures, conventions, attestations) vient de l'espace documentaire : dossier « Marque », document étiqueté « logo-documents ».">
             <div className="flex items-center gap-3">
               <FileUpload bucket="documents" onUploaded={(v) => setOrganisme({ ...organisme, logo_url: v })} label="Téléverser un logo" />
               {organisme.logo_url && <FileLink bucket="documents" value={organisme.logo_url} onClear={() => setOrganisme({ ...organisme, logo_url: '' })} />}

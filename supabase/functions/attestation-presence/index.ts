@@ -11,6 +11,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from "npm:pdf-lib@1.17.
 import { partiesLocales } from "../_shared/heure_locale.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { apposerCachet, aUnCachet, chargerCachet } from "../_shared/cachet.ts";
+import { incorporerLogo, logoDocuments, tailleLogo } from "../_shared/marque.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -101,7 +102,7 @@ Deno.serve(async (req: Request) => {
     const brand = rgb(0.917, 0.416, 0.118);
     const ink = rgb(0.15, 0.15, 0.2);
     const muted = rgb(0.45, 0.45, 0.5);
-    const logo = await embedImage(pdf, org.logo_url);
+    const logo = await incorporerLogo(pdf, await logoDocuments(sb));
     // Cachet : celui des paramètres de l'organisme, à défaut celui déposé dans
     // la base documentaire (document intitulé « cachet + signature … »).
     // La signature de l'organisme, si elle est réglée, se pose par-dessus.
@@ -125,7 +126,7 @@ Deno.serve(async (req: Request) => {
 
       // En-tête
       if (logo) {
-        const w = 110; const h = (logo.height / logo.width) * w;
+        const { w, h } = tailleLogo(logo, 130, 30);
         page.drawImage(logo, { x: W - margin - w, y: H - margin - h + 8, width: w, height: h });
       }
       page.drawText(clean(orgNom.toUpperCase()), { x: margin, y, size: 16, font: fontB, color: brand });

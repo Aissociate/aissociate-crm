@@ -11,6 +11,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFImage } from "npm:pdf-lib@1.17.1";
 import { dateFr, lireNombre, LIGNES_DUREE, type Champs, type Cle, type LigneDuree } from "./champs.ts";
 import { apposerCachet, type ImagesCachet } from "../cachet.ts";
+import { tailleLogo } from "../marque.ts";
 
 // Les polices standard PDF sont encodées WinAnsi : on retire ce qui n'y entre pas.
 function clean(s: unknown): string {
@@ -119,8 +120,8 @@ export async function remplirAttestationAgefice(gabarit: Uint8Array, c: Champs, 
       } catch (e) { console.error("attestation AGEFICE : logo", e); }
     }
     if (logo) {
-      const h = 40, w = Math.min(120, (logo.width / logo.height) * h);
-      page.drawImage(logo, { x, y: height - 55, width: w, height: h });
+      const { w, h } = tailleLogo(logo, 130, 30);
+      page.drawImage(logo, { x, y: height - 20 - h, width: w, height: h });
       x += w + 10;
     }
     let y = height - 25;

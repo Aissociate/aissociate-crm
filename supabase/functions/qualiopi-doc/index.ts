@@ -3,7 +3,8 @@
 // l'organisme. Rendu 100% serveur (pdf-lib), upload bucket privé « qualiopi »,
 // mise à jour de qualiopi_dossier_docs (statut = généré + fichier_url).
 //
-// Logo, cachet & signature : si `parametres.organisme` contient `logo_url`,
+// Logo : celui de la marque (espace documentaire, à défaut la charte — voir
+// _shared/marque.ts). Cachet & signature : si `parametres.organisme` contient
 // `signature_url` (cachet) et/ou `signature_manuscrite_url` (signature posée
 // par-dessus le cachet), images PNG/JPG accessibles en HTTP, elles sont incrustées.
 // Sinon on retombe proprement sur l'en-tête texte + la zone de signature vide.
@@ -19,6 +20,7 @@ import { joursSession, modeleDocument } from "./modeles.ts";
 import { rendreModele } from "./rendu.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { apposerCachet, aUnCachet, chargerCachet, type ImagesCachet } from "../_shared/cachet.ts";
+import { incorporerLogo, logoDocuments, tailleLogo } from "../_shared/marque.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -246,7 +248,7 @@ async function rendreHistorique(pdf: PDFDocument, title: string, blocks: string[
 
   // En-tête : logo à droite si dispo.
   if (logo) {
-    const w = 110; const h = (logo.height / logo.width) * w;
+    const { w, h } = tailleLogo(logo, 130, 30);
     page.drawImage(logo, { x: 595 - margin - w, y: 842 - margin - h + 8, width: w, height: h });
   }
   page.drawText(clean((org.nom || "AIssociate").toUpperCase()), { x: margin, y, size: 16, font: fontB, color: brand });
@@ -325,7 +327,7 @@ Deno.serve(async (req: Request) => {
     const org = (orgRow?.valeur ?? {}) as Record<string, string>;
 
     const pdf = await PDFDocument.create();
-    const logo = await embedImage(pdf, org.logo_url);
+    const logo = await incorporerLogo(pdf, await logoDocuments(sb));
 
     // ── Données des modèles (modeles.ts) : jours émargés, civilité, heures réalisées ──
     const [{ data: creneaux }, { data: contact }] = await Promise.all([

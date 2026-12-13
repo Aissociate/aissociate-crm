@@ -13,6 +13,7 @@ import {
 } from "./champs.ts";
 import { remplirAttestationAgefice, type EnTete } from "./remplir.ts";
 import { chargerCachet } from "../cachet.ts";
+import { logoDocuments } from "../marque.ts";
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
@@ -275,13 +276,7 @@ export function preremplir(x: Contexte, aujourdhui: string = partiesLocales().da
 
 /** En-tête de l'organisme (logo, cachet et signature s'ils sont joignables) pour le document. */
 export async function enTeteOrganisme(sb: Sb, org: Record<string, string>): Promise<EnTete> {
-  let logo: Uint8Array | null = null;
-  if (org.logo_url) {
-    try {
-      const r = await fetch(org.logo_url);
-      if (r.ok) logo = new Uint8Array(await r.arrayBuffer());
-    } catch (e) { console.error("attestation AGEFICE : logo", e); }
-  }
+  const logo = await logoDocuments(sb);
   return { ...org, logo, cachet: await chargerCachet(sb, org) };
 }
 
