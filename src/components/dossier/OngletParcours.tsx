@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   FileSignature, FileText, Sparkles, Plus, Loader as Loader2, ClipboardCheck, Send, Copy, Check,
   FolderCheck, ExternalLink, RefreshCw, MessageSquareHeart, CalendarClock, GraduationCap, PenLine, X, ChevronDown, FileCheck2,
+  CalendarDays, Video, Link2, Unlink,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -19,13 +20,15 @@ import AttestationFifplModal from '@/components/dossier/AttestationFifplModal';
 import { formatDate, formatMoney, fullName, cn } from '@/lib/utils';
 import { copyToBucket, type Bucket } from '@/lib/storage';
 import OngletCalendrier from '@/components/dossier/OngletCalendrier';
+import { lienVisioValide } from '@/lib/visio';
+import { appartientAuDossier, repartirParticipations, resumeEmargement, texteEmargement } from '@/lib/sessionsDossier';
 import {
   echeanceFroid, messageInvitation, LIBELLES_DEFAUT, TYPE_LABELS, DELAI_FROID_JOURS, type EvaluationType,
 } from '@/lib/evaluation';
 import type {
   Dossier, Contact, DossierPiece, Formation, PlanFormation, PlanPdf, Positionnement as Pos,
   PositionnementLien, SessionFormation, SessionParticipant, QualiopiDossierDoc, QualiopiModeleDoc,
-  Evaluation, EvaluationLien, Devis, Financeur,
+  Evaluation, EvaluationLien, Devis, Financeur, EmargementCreneau, EmargementSignature, ParticipantStatut,
 } from '@/lib/database.types';
 
 /**
@@ -47,6 +50,10 @@ const ETAT_BADGE: Record<Etat, { label: string; tone: Tone }> = {
   a_faire: { label: 'À faire', tone: 'neutral' },
 };
 const ETAPES = ['Devis', 'Montage', 'Formation', 'Clôture'];
+const PART_STATUTS: { v: ParticipantStatut; label: string }[] = [
+  { v: 'inscrit', label: 'Inscrit' }, { v: 'present', label: 'Présent' },
+  { v: 'absent', label: 'Absent' }, { v: 'annule', label: 'Annulé' },
+];
 
 function Pastille({ n, etat }: { n: number; etat: Etat }) {
   return (
@@ -126,9 +133,17 @@ export default function OngletParcours({
   const [pdfs, setPdfs] = useState<PlanPdf[]>([]);
   const [positionnements, setPositionnements] = useState<Pos[]>([]);
   const [liens, setLiens] = useState<PositionnementLien[]>([]);
-  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
-  const [liensEval, setLiensEval] = useState<EvaluationLien[]>([]);
+  // Évaluations du dossier OU du bénéficiaire, telles que lues ; triées plus bas par dossier.
+  const [evaluationsLues, setEvaluations] = useState<Evaluation[]>([]);
+  const [liensEvalLus, setLiensEval] = useState<EvaluationLien[]>([]);
+  // Inscriptions de CE dossier (lien porté par le participant), et celles du
+  // bénéficiaire qui n'ont encore aucun dossier.
   const [participations, setParticipations] = useState<SessionParticipant[]>([]);
+  const [aRattacher, setARattacher] = useState<SessionParticipant[]>([]);
+  const [creneaux, setCreneaux] = useState<EmargementCreneau[]>([]);
+  const [signatures, setSignatures] = useState<EmargementSignature[]>([]);
+  // Checklist Qualiopi : inchangée, elle suit toutes les inscriptions du bénéficiaire.
+  const [participationsContact, setParticipationsContact] = useState<SessionParticipant[]>([]);
   const [qDocs, setQDocs] = useState<QualiopiDossierDoc[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -183,17 +198,40 @@ export default function OngletParcours({
     setEvaluations(ev ?? []);
     setLiensEval(le ?? []);
 
+    // Sessions du dossier : inscriptions qui portent ce dossier. Celles du
+    // bénéficiaire sans dossier sont proposées au rattachement.
+    const [partsDossier, partsContact] = await Promise.all([
+      supabase.from('session_participants').select('*').eq('dossier_id', dossier.id),
+      dossier.contact_id
+        ? supabase.from('session_participants').select('*').eq('contact_id', dossier.contact_id)
+        : Promise.resolve({ data: [] as SessionParticipant[] }),
+    ]);
+    const parts = (partsContact.data ?? []) as SessionParticipant[];
+    // Lecture par dossier refusée : la colonne n'existe pas encore, on garde l'ancien comportement.
+    const reparties = repartirParticipations(partsDossier.error ? null : (partsDossier.data ?? []), parts);
+    setParticipations(reparties.duDossier);
+    setARattacher(reparties.aRattacher);
+
+    // Émargement de ces inscriptions-là : demi-journées de leurs sessions, signatures du participant.
+    if (reparties.duDossier.length) {
+      const [{ data: cr }, { data: sig }] = await Promise.all([
+        supabase.from('emargement_creneaux').select('*').in('session_id', [...new Set(reparties.duDossier.map((x) => x.session_id))]),
+        supabase.from('emargement_signatures').select('*').in('participant_id', reparties.duDossier.map((x) => x.id)),
+      ]);
+      setCreneaux(cr ?? []);
+      setSignatures(sig ?? []);
+    } else { setCreneaux([]); setSignatures([]); }
+
     // Qualiopi : sessions où le bénéficiaire est inscrit → justificatifs.
     if (dossier.contact_id) {
-      const { data: parts } = await supabase.from('session_participants').select('*').eq('contact_id', dossier.contact_id);
-      setParticipations(parts ?? []);
+      setParticipationsContact(parts);
       const sessionIds = [...new Set((parts ?? []).map((p) => p.session_id))];
       if (sessionIds.length) {
         const { data: qd } = await supabase.from('qualiopi_dossier_docs').select('*').in('session_id', sessionIds);
         const miens = new Set((parts ?? []).map((p) => p.id));
         setQDocs((qd ?? []).filter((d) => !d.participant_id || miens.has(d.participant_id)));
       } else setQDocs([]);
-    } else { setParticipations([]); setQDocs([]); }
+    } else { setParticipationsContact([]); setQDocs([]); }
   }, [dossier.id, dossier.contact_id, dossier.formation_id]);
 
   useEffect(() => { void charger(); }, [charger]);
@@ -292,8 +330,27 @@ export default function OngletParcours({
       const c = contacts.data.find((x) => x.id === d.contact_id);
       return { id: `dossier-${d.id}`, nom: c ? fullName(c.prenom, c.nom) : d.intitule, contact_id: d.contact_id, dossier_id: d.id };
     });
-  const sessionDossier = toutesSessions.data.find((s) => s.dossier_id === dossier.id)
-    ?? toutesSessions.data.find((s) => participations.some((p) => p.session_id === s.id));
+  // Session du dossier : la plus récente de ses inscriptions. La colonne
+  // `sessions_formation.dossier_id` (un seul dossier par session) n'est plus lue.
+  const sessionDossier = toutesSessions.data.find((s) => participations.some((p) => p.session_id === s.id));
+
+  // Évaluations : celles du dossier, ou celles du bénéficiaire sur une session du dossier.
+  const perimetre = useMemo(() => ({
+    dossierId: dossier.id, contactId: dossier.contact_id,
+    sessionIds: new Set(participations.map((p) => p.session_id)),
+    seulDossierDuContact: !tousDossiers.data.some((d) => d.id !== dossier.id && d.contact_id && d.contact_id === dossier.contact_id),
+  }), [dossier.id, dossier.contact_id, participations, tousDossiers.data]);
+  const evaluations = useMemo(() => evaluationsLues.filter((e) => appartientAuDossier(e, perimetre)), [evaluationsLues, perimetre]);
+  const liensEval = useMemo(() => liensEvalLus.filter((l) => appartientAuDossier(l, perimetre)), [liensEvalLus, perimetre]);
+
+  // ── Sessions du dossier ────────────────────────────────────────────────────
+  const majParticipation = (p: SessionParticipant, champs: Partial<SessionParticipant>, message?: string) =>
+    appeler(`part-${p.id}`, async () => {
+      const { data, error } = await supabase.from('session_participants').update(champs).eq('id', p.id).select('id');
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error("Modification refusée : ce contact ne vous est pas attribué.");
+      if (message) setInfo(message);
+    });
 
   const conventions = pdfs.filter((d) => d.kind === 'convention');
   const pieceConvention = pieces.find((p) => p.libelle === 'Convention / contrat de formation');
@@ -365,7 +422,7 @@ export default function OngletParcours({
     await invoquer(modelTypes.has(d.type_doc) ? 'qualiopi-doc-tpl' : 'qualiopi-doc', { docId: d.id });
   });
   const preparerQualiopi = () => appeler('q-prep', async () => {
-    for (const sid of [...new Set(participations.map((p) => p.session_id))]) {
+    for (const sid of [...new Set(participationsContact.map((p) => p.session_id))]) {
       const { error } = await supabase.rpc('qualiopi_prepare_session', { p_session: sid });
       if (error) throw new Error(error.message);
     }
@@ -399,6 +456,10 @@ export default function OngletParcours({
       },
     });
   });
+  const copierVisio = async (lien: string) => {
+    try { await navigator.clipboard.writeText(lien); setCopie(lien); setTimeout(() => setCopie(null), 1500); }
+    catch { setErreur('Copie impossible : sélectionnez le lien à la main.'); }
+  };
   const copierLien = async (token: string) => {
     try { await navigator.clipboard.writeText(urlLien(token)); setCopie(token); setTimeout(() => setCopie(null), 1500); }
     catch { setErreur('Copie impossible : sélectionnez le lien à la main.'); }
@@ -724,11 +785,86 @@ export default function OngletParcours({
         resume={sessionsInscrit.length
           ? sessionsInscrit.map((x) => `${x.titre} · ${formatDate(x.date_debut)}`).join(' — ')
           : 'Aucune session réservée'}>
-        <OngletCalendrier contact={contact} onChanged={() => { void charger(); onChanged(); }} />
+        <div>
+          <p className="mb-2 flex items-center gap-2 text-sm font-medium text-fg"><CalendarDays className="h-4 w-4 text-muted" /> Sessions de ce dossier</p>
+          {sessionsInscrit.length === 0 ? (
+            <p className="text-xs text-muted">Aucune session pour ce dossier. Réservez-en une dans le calendrier ci-dessous.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {sessionsInscrit.map((s) => {
+                const p = participations.find((x) => x.session_id === s.id)!;
+                const visio = lienVisioValide(s.lien_visio);
+                const emargement = texteEmargement(resumeEmargement(p, creneaux, signatures));
+                return (
+                  <li key={p.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.couleur }} />
+                      <Link to={`/calendrier?date=${s.date_debut.slice(0, 10)}`} className="min-w-0 flex-1 truncate font-medium text-fg hover:underline">{s.titre}</Link>
+                      <select className="input max-w-[120px] py-1 text-xs" value={p.statut} disabled={!!busy} title="Statut du participant"
+                        onChange={(e) => void majParticipation(p, { statut: e.target.value as ParticipantStatut })}>
+                        {PART_STATUTS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
+                      </select>
+                      {p.dossier_id === dossier.id && (
+                        <button onClick={() => { if (confirm(`Détacher « ${s.titre} » de ce dossier ? L'inscription à la session est conservée.`)) void majParticipation(p, { dossier_id: null }, 'Session détachée du dossier. L\'inscription est conservée.'); }}
+                          disabled={!!busy} title="Détacher cette session du dossier (l'inscription est conservée)" className="rounded p-1 text-muted hover:text-red-600">
+                          <Unlink className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                      <span>
+                        {formatDate(s.date_debut, 'dd/MM/yyyy HH:mm')}
+                        {s.date_fin ? ` → ${formatDate(s.date_fin, 'dd/MM/yyyy HH:mm')}` : ''}
+                      </span>
+                      <span>{s.modalite}</span>
+                      {s.lieu && <span>{s.lieu}</span>}
+                      {visio && (
+                        <span className="inline-flex items-center gap-2">
+                          <a href={visio} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline dark:text-brand-400">
+                            <Video className="h-3.5 w-3.5" /> Ouvrir la visio
+                          </a>
+                          <button onClick={() => void copierVisio(visio)} className="inline-flex items-center gap-1 hover:text-brand-600">
+                            {copie === visio ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} Copier le lien
+                          </button>
+                        </span>
+                      )}
+                      <span>Émargement : {emargement || 'pas encore ouvert'}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {aRattacher.length > 0 && (
+            <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+              <p className="mb-2 text-xs text-fg">
+                {contact ? fullName(contact.prenom, contact.nom) : 'Le bénéficiaire'} a aussi une inscription à {aRattacher.length > 1 ? 'ces sessions' : 'cette session'},
+                qui {aRattacher.length > 1 ? 'ne sont rattachées' : "n'est rattachée"} à aucun dossier :
+              </p>
+              <ul className="space-y-1.5">
+                {aRattacher.map((p) => {
+                  const s = toutesSessions.data.find((x) => x.id === p.session_id);
+                  return (
+                    <li key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="min-w-0 flex-1 truncate text-fg">
+                        {s ? `${s.titre} · ${formatDate(s.date_debut)}` : 'Session'}
+                      </span>
+                      <Button variant="secondary" className="h-8 py-0 text-xs" disabled={!!busy}
+                        onClick={() => void majParticipation(p, { dossier_id: dossier.id }, 'Session rattachée à ce dossier.')}>
+                        {busy === `part-${p.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />} Rattacher à ce dossier
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+        <OngletCalendrier contact={contact} dossierId={dossier.id} onChanged={() => { void charger(); onChanged(); }} />
         <div>
           <p className="mb-1 flex items-center gap-2 text-sm font-medium text-fg"><ClipboardCheck className="h-4 w-4 text-muted" /> Émargement</p>
           <p className="text-xs text-muted">
-            La présence se signe par demi-journée, par code envoyé au stagiaire.{' '}
+            La présence se signe par demi-journée, par code envoyé au stagiaire ; l'avancement est repris sur chaque session ci-dessus.{' '}
             <Link to="/emargement" className="font-medium text-brand-600 hover:underline dark:text-brand-400">Ouvrir l'émargement</Link>
           </p>
         </div>
@@ -738,13 +874,13 @@ export default function OngletParcours({
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium text-fg">Checklist Qualiopi de la session</p>
-              {participations.length > 0 && (
+              {participationsContact.length > 0 && (
                 <Button variant="ghost" className="h-8 py-0 text-xs" onClick={() => void preparerQualiopi()} disabled={!!busy}>
                   {busy === 'q-prep' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Re-synchroniser
                 </Button>
               )}
             </div>
-            {participations.length === 0 ? (
+            {participationsContact.length === 0 ? (
               <p className="text-xs text-muted">Elle apparaît dès que le bénéficiaire est inscrit à une session (ci-dessus).</p>
             ) : qDocs.length === 0 ? (
               <p className="text-xs text-muted">Checklist non provisionnée : cliquez sur Re-synchroniser.</p>

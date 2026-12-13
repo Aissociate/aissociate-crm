@@ -209,7 +209,9 @@ export type FormateurDocument = {
   fichier_url: string | null; version: number; created_by: string | null; created_at: string;
 };
 export type SessionFormation = Timestamps & {
-  id: string; titre: string; formation_id: string | null; dossier_id: string | null;
+  id: string; titre: string; formation_id: string | null;
+  /** Obsolète : une session réunit plusieurs dossiers. Voir `SessionParticipant.dossier_id`. */
+  dossier_id: string | null;
   date_debut: string; date_fin: string | null; lieu: string | null; modalite: string;
   /** Salle de visioformation (Jitsi Meet par défaut), pour le distanciel et le mixte. */
   lien_visio?: string | null;
@@ -337,6 +339,12 @@ export type ParticipantStatut = 'inscrit' | 'present' | 'absent' | 'annule';
 export type SessionParticipant = {
   id: string; session_id: string; contact_id: string | null; nom: string; prenom: string | null;
   email: string | null; statut: ParticipantStatut; created_at: string;
+  /**
+   * Dossier de ce participant pour cette session. Posé automatiquement quand son
+   * contact n'a qu'un dossier, sinon choisi à la main. Absent tant que la
+   * migration 20261214130000 n'est pas appliquée.
+   */
+  dossier_id?: string | null;
 };
 export type TicketType = 'bug' | 'proposition';
 export type TicketStatut = 'ouvert' | 'en_cours' | 'resolu' | 'refuse';
