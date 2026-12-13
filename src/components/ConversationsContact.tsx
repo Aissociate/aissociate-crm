@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Mic, Play, FileText, Loader2, RefreshCw, TriangleAlert as AlertTriangle } from 'lucide-react';
+import { Mic, Play, FileText, Loader2, RefreshCw, Video, TriangleAlert as AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatDate } from '@/lib/utils';
 import { formatDuree } from '@/lib/audioRecorder';
@@ -15,22 +15,30 @@ const LIBELLE_STATUT: Record<Conversation['statut'], string> = {
 };
 
 /**
- * Conversations enregistrées depuis la Capture mobile pour ce contact :
- * compte-rendu, transcription et réécoute de l'audio (URL signée à la demande,
- * le bucket est privé).
+ * Conversations et visios enregistrées pour ce contact (y compris les visios
+ * des sessions auxquelles il participe), ou pour une session : compte-rendu,
+ * transcription et réécoute de l'audio (URL signée à la demande, le bucket est
+ * privé). `version` : à incrémenter pour recharger la liste.
  */
-export default function ConversationsContact({ contactId }: { contactId: string }) {
+export default function ConversationsContact({ contactId, sessionId, version = 0 }: { contactId?: string; sessionId?: string; version?: number }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [ouverte, setOuverte] = useState<string | null>(null);
   const [audio, setAudio] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
   const charger = useCallback(async () => {
-    const { data } = await supabase.from('conversations')
-      .select('*').eq('contact_id', contactId).order('demarree_at', { ascending: false });
+    let q = supabase.from('conversations').select('*').order('demarree_at', { ascending: false });
+    if (sessionId) q = q.eq('session_id', sessionId);
+    else if (contactId) {
+      // Les visios de session ne portent pas de contact : on passe par les inscriptions.
+      const { data: inscriptions } = await supabase.from('session_participants').select('session_id').eq('contact_id', contactId);
+      const sessions = [...new Set((inscriptions ?? []).map((p) => p.session_id))];
+      q = sessions.length ? q.or(`contact_id.eq.${contactId},session_id.in.(${sessions.join(',')})`) : q.eq('contact_id', contactId);
+    } else { setConversations([]); return; }
+    const { data } = await q;
     setConversations((data ?? []) as Conversation[]);
-  }, [contactId]);
-  useEffect(() => { void charger(); }, [charger]);
+  }, [contactId, sessionId]);
+  useEffect(() => { void charger(); }, [charger, version]);
 
   // Bucket privé : une URL signée d'une heure par morceau, générée à l'ouverture.
   const preparerAudio = async (c: Conversation) => {
@@ -62,7 +70,7 @@ export default function ConversationsContact({ contactId }: { contactId: string 
     <div>
       <div className="mb-3 flex items-center gap-2">
         <Mic className="h-4 w-4 text-muted" />
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Conversations enregistrées</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">{sessionId ? 'Visios enregistrées' : 'Conversations et visios enregistrées'}</h3>
         <span className="ml-auto text-xs text-muted">{conversations.length}</span>
       </div>
 
@@ -70,9 +78,11 @@ export default function ConversationsContact({ contactId }: { contactId: string 
         {conversations.map((c) => (
           <li key={c.id} className="rounded-lg border border-line">
             <button onClick={() => basculer(c)} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm">
-              <span className="flex-1 text-fg">
+              {c.source === 'visio' && <Video className="h-3.5 w-3.5 shrink-0 text-muted" />}
+              <span className="min-w-0 flex-1 truncate text-fg">
                 {formatDate(c.demarree_at, 'dd/MM/yyyy HH:mm')}
                 {c.duree_secondes ? ` · ${formatDuree(c.duree_secondes)}` : ''}
+                {c.source === 'visio' && c.titre && !sessionId ? ` · ${c.titre}` : ''}
               </span>
               <span className="shrink-0 text-xs text-muted">{LIBELLE_STATUT[c.statut]}</span>
             </button>

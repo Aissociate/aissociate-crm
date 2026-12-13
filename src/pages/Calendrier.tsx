@@ -17,6 +17,8 @@ import { PageHeader, Button, Modal, Field, Spinner } from '@/components/ui';
 import { MODALITES } from '@/lib/constants';
 import { fullName } from '@/lib/utils';
 import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visio';
+import EnregistrementVisio from '@/components/EnregistrementVisio';
+import ConversationsContact from '@/components/ConversationsContact';
 import type {
   SessionFormation, SessionParticipant, ParticipantStatut, Formation, Contact, Formateur, ContactAction,
 } from '@/lib/database.types';
@@ -96,6 +98,7 @@ export default function Calendrier() {
 
   // Visioformation : la salle Jitsi existe dès que son lien est ouvert, il suffit donc de le générer.
   const [lienCopie, setLienCopie] = useState(false);
+  const [versionVisios, setVersionVisios] = useState(0);
   const lienVisio = lienVisioValide(form.lien_visio);
   const genererVisio = () => set('lien_visio', genererLienVisio(form.titre));
   /** Passer en distanciel ou mixte prépare le lien, sans écraser celui déjà saisi. */
@@ -504,6 +507,14 @@ export default function Calendrier() {
                 )}
               </div>
             </Field>
+            {/* Enregistrement facultatif de la séance : transcrit, résumé, rangé sur la fiche de chaque participant. */}
+            {form.id && lienVisio && (
+              <div className="mt-3 space-y-3">
+                <EnregistrementVisio key={form.id} titre={form.titre} lienVisio={lienVisio} sessionId={form.id}
+                  onTraitee={() => setVersionVisios((v) => v + 1)} />
+                <ConversationsContact sessionId={form.id} version={versionVisios} />
+              </div>
+            )}
           </div>
           <div className="col-span-2">
             <Field label="Couleur">

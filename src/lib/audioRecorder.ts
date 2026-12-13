@@ -20,9 +20,15 @@ export type SegmentAudio = {
   duree: number;
 };
 
+/** « micro » : le micro seul. « visio » : le son d'un onglet de visio mêlé au micro. */
+export type SourceAudio = 'micro' | 'visio';
+
 type Options = {
   /** Durée visée d'un segment (défaut : 4 min). */
   segmentMs?: number;
+  source?: SourceAudio;
+  /** Visio : le partage de l'onglet a été arrêté depuis le navigateur ; l'enregistrement se clôt. */
+  onInterrompu?: () => void;
   onSegment: (segment: SegmentAudio) => void;
   /** Durée totale enregistrée, en secondes (pauses exclues). */
   onTick?: (secondes: number) => void;
@@ -55,9 +61,19 @@ export function micSupporte(): boolean {
   );
 }
 
+/** Le son d'un onglet ne se capte que dans les navigateurs Chromium (Chrome, Edge) sur ordinateur. */
+export function visioSupportee(): boolean {
+  return micSupporte() && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+}
+
+/** Erreur dont le message est destiné à l'utilisateur. */
+export class ErreurCapture extends Error {}
+
 export class EnregistreurSegmente {
   private opts: Required<Pick<Options, 'segmentMs'>> & Options;
   private stream: MediaStream | null = null;
+  /** Flux d'origine à relâcher à la fin (micro, onglet partagé). */
+  private sources: MediaStream[] = [];
   private recorder: MediaRecorder | null = null;
   private chunks: BlobPart[] = [];
   private mime = '';
@@ -86,14 +102,18 @@ export class EnregistreurSegmente {
     // Écho annulé = la voix de l'interlocuteur sortant du haut-parleur serait
     // filtrée. En capture d'appel en haut-parleur, c'est exactement ce qu'on
     // veut garder : on désactive donc les traitements « conférence ».
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: true,
-        channelCount: 1,
-      },
-    });
+    if (this.opts.source === 'visio') await this.ouvrirVisio();
+    else {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      this.sources = [this.stream];
+    }
     this.mime = pickMime();
     this.arrete = false;
     this.secondes = 0;
@@ -134,6 +154,53 @@ export class EnregistreurSegmente {
 
   // ── interne ───────────────────────────────────────────────────────────────
 
+  /**
+   * Visio : le navigateur demande quel onglet partager (celui de la visio, avec
+   * « Partager l'audio de l'onglet »). Ce son porte la voix des participants ;
+   * celle de l'utilisateur n'y est pas, d'où le micro mêlé au même enregistrement.
+   * L'image de l'onglet n'est jamais enregistrée.
+   */
+  private async ouvrirVisio(): Promise<void> {
+    let onglet: MediaStream;
+    try {
+      onglet = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        // Indications Chromium : proposer les onglets, pas celui du CRM, avec le son.
+        ...({ selfBrowserSurface: 'exclude', systemAudio: 'include', surfaceSwitching: 'exclude' } as object),
+      });
+    } catch {
+      throw new ErreurCapture("Partage annulé : choisissez l'onglet de la visio pour l'enregistrer.");
+    }
+    if (!onglet.getAudioTracks().length) {
+      onglet.getTracks().forEach((t) => t.stop());
+      throw new ErreurCapture("Aucun son n'est partagé. Recommencez en choisissant l'ONGLET de la visio (pas une fenêtre ni l'écran) et en cochant « Partager aussi l'audio de l'onglet ».");
+    }
+    let micro: MediaStream;
+    try {
+      // Ici l'annulation d'écho est voulue : le micro ne doit porter que la voix
+      // de l'utilisateur, celle des autres arrive déjà par l'onglet.
+      micro = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch {
+      onglet.getTracks().forEach((t) => t.stop());
+      throw new ErreurCapture("Micro refusé : sans lui, votre voix ne serait pas enregistrée. Autorisez le microphone puis recommencez.");
+    }
+    this.sources = [onglet, micro];
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.audioCtx = new Ctx();
+    const sortie = this.audioCtx.createMediaStreamDestination();
+    this.audioCtx.createMediaStreamSource(new MediaStream(onglet.getAudioTracks())).connect(sortie);
+    this.audioCtx.createMediaStreamSource(micro).connect(sortie);
+    this.stream = sortie.stream;
+    // « Arrêter le partage » dans le navigateur, ou onglet de visio fermé.
+    onglet.getTracks().forEach((t) => t.addEventListener('ended', () => {
+      if (this.arrete) return;
+      this.opts.onInterrompu?.();
+    }));
+  }
+
   private nouveauSegment(): void {
     if (!this.stream) return;
     this.chunks = [];
@@ -173,7 +240,7 @@ export class EnregistreurSegmente {
     if (!this.stream || !this.opts.onLevel) return;
     try {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.audioCtx = new Ctx();
+      this.audioCtx ??= new Ctx(); // en visio, le contexte du mélange existe déjà
       const source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 512;
@@ -204,6 +271,8 @@ export class EnregistreurSegmente {
     void this.audioCtx?.close().catch(() => {});
     this.audioCtx = null;
     this.stream?.getTracks().forEach((t) => t.stop());
+    this.sources.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+    this.sources = [];
     this.stream = null;
     this.recorder = null;
     void this.wakeLock?.release().catch(() => {});

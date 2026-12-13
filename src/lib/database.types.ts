@@ -67,6 +67,8 @@ export type Contact = Timestamps & {
   commission_validee: boolean; commission_payee: boolean;
   // Newsletter : désinscription (lien public à jeton)
   newsletter_unsubscribed: boolean; unsubscribe_token: string;
+  /** Salle de visio du contact (démonstration, rendez-vous à distance). */
+  lien_visio?: string | null;
 };
 export type ContactDocument = {
   id: string; contact_id: string; titre: string; categorie: string | null;
@@ -236,7 +238,9 @@ export type ConversationAnalyse = {
 };
 export type Conversation = Timestamps & {
   id: string; contact_id: string | null; telephone: string; titre: string | null;
-  auteur_id: string | null; source: 'micro' | 'import'; statut: ConversationStatut;
+  auteur_id: string | null; source: 'micro' | 'import' | 'visio'; statut: ConversationStatut;
+  /** Visio d'une session de formation (compte-rendu déposé sur la fiche de chaque participant). */
+  session_id?: string | null; lien_visio?: string | null;
   demarree_at: string; duree_secondes: number; segments: ConversationSegment[];
   transcription: string | null; resume: string | null;
   /** `compte_rendu` et non `analyse` : ANALYSE est un mot réservé de PostgreSQL. */
