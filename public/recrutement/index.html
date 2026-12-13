@@ -252,6 +252,8 @@ td.r,th.r{text-align:right}
 const CONTACT_EMAIL = "contact@aissociate.re";           // adresse de réception des codes dossier (laisser vide pour masquer le bouton e-mail)
 // Envoi automatique du résultat au CRM (Conseillers > Candidats). Vide = seulement le code à envoyer par e-mail.
 const CRM_FONCTION = "https://api.aissociate.re/functions/v1/recrutement-test";
+// Clé publique (rôle anon) du site, la même que celle de l'application : l'API l'exige pour appeler une fonction.
+const CRM_CLE = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3OTUwMjUyMzEsImlzcyI6ImFpc3NvY2lhdGUiLCJyb2xlIjoiYW5vbiIsImV4cCI6MjExMDM4NTIzMX0.jHsKdP0KCcDO8kcNT2PyrI3zsK2viNybzxoreA2nGuM";
 const SEUIL_CONVOQUER = 70;        // score global à partir duquel on convoque
 const SEUIL_ETUDIER = 55;           // score global à partir duquel on étudie le dossier
 const STORE_KEY = "ais-test-commercial-v1";
@@ -493,7 +495,7 @@ function rapportCRM(d,code){
   };
 }
 async function envoyerAuCRM(d,code){
-  const r=await fetch(CRM_FONCTION,{method:"POST",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined,
+  const r=await fetch(CRM_FONCTION,{method:"POST",headers:Object.assign({"Content-Type":"application/json"},CRM_CLE?{Authorization:"Bearer "+CRM_CLE,apikey:CRM_CLE}:{}),signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined,
     body:JSON.stringify({profil:d.profil,rapport:rapportCRM(d,code),code})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok) throw new Error(j.erreur||("HTTP "+r.status));
