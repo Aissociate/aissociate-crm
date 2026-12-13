@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import ComposeMessageModal from '@/components/ComposeMessageModal';
 import AssistantChat from '@/components/AssistantChat';
+import { EVENEMENT_ASSISTANT_CONTACT, type DemandeAssistant } from '@/lib/assistantContact';
 import HistoriqueContact from '@/components/HistoriqueContact';
 import EspaceClientButton from '@/components/EspaceClientButton';
 import { useEditionContact } from './contactFiche/useEditionContact';
@@ -41,6 +42,20 @@ export default function ContactFiche({ contact: c, entreprises, financeurs, prof
   type Vue = 'suivi' | 'affaires' | 'details' | 'historique' | 'assistant';
   const [tab, setTab] = useState<Vue>('suivi');
   useEffect(() => { setTab('suivi'); }, [c.id]);
+  // Demande lancée d'un clic depuis un bloc de la fiche (« Préparer le rendez-vous »…) :
+  // on ouvre l'onglet Assistant, qui l'envoie.
+  const [demandeIA, setDemandeIA] = useState<{ id: number; texte: string } | null>(null);
+  useEffect(() => {
+    setDemandeIA(null);
+    const ecouter = (e: Event) => {
+      const d = (e as CustomEvent<DemandeAssistant>).detail;
+      if (d?.contactId !== c.id) return;
+      setDemandeIA({ id: Date.now(), texte: d.texte });
+      setTab('assistant');
+    };
+    window.addEventListener(EVENEMENT_ASSISTANT_CONTACT, ecouter);
+    return () => window.removeEventListener(EVENEMENT_ASSISTANT_CONTACT, ecouter);
+  }, [c.id]);
   const entreprise = entreprises.find((e) => e.id === c.entreprise_id);
   const financeur = financeurs.find((f) => f.id === c.financeur_id);
   const owner = profiles.find((p) => p.id === c.owner_id);
@@ -199,7 +214,10 @@ export default function ContactFiche({ contact: c, entreprises, financeurs, prof
           <AssistantChat
             compact
             contexte={{ type: 'contact', id: c.id, label: fullName(c.prenom, c.nom) }}
+            envoi={demandeIA}
             suggestions={[
+              'Prépare mon rendez-vous avec ce contact',
+              'Propose la suite à donner après notre dernier échange',
               'Résume la situation de ce contact',
               'Quelle est la prochaine action prévue ?',
               'Prépare un email de relance personnalisé',
