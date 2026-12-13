@@ -5,10 +5,10 @@ import {
   startOfDay, endOfDay, isWithinInterval, differenceInCalendarDays,
 } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User,
-  Phone, Mail, CalendarClock, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw,
+  Phone, Mail, CalendarClock, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw, FolderOpen,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -20,7 +20,7 @@ import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visi
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import ConversationsContact from '@/components/ConversationsContact';
 import type {
-  SessionFormation, SessionParticipant, ParticipantStatut, Formation, Contact, Formateur, ContactAction,
+  SessionFormation, SessionParticipant, ParticipantStatut, Formation, Contact, Formateur, ContactAction, Dossier,
 } from '@/lib/database.types';
 
 const COULEURS = ['#ea6a1e', '#10b981', '#6366f1', '#ef4444', '#0ea5e9', '#a855f7', '#7a6f64'];
@@ -87,6 +87,8 @@ export default function Calendrier() {
   const formations = useCollection<Formation>('formations');
   const contacts = useCollection<Contact>('contacts');
   const formateurs = useCollection<Formateur>('formateurs', { orderBy: { column: 'nom' } });
+  // Dossiers : chaque participant est rattaché au sien (une session en réunit plusieurs).
+  const dossiers = useCollection<Dossier>('dossiers');
 
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Form>(emptyForm());
@@ -219,6 +221,18 @@ export default function Calendrier() {
   const setPartStatut = async (p: SessionParticipant, statut: ParticipantStatut) => {
     setParticipants((prev) => prev.map((x) => (x.id === p.id ? { ...x, statut } : x)));
     await supabase.from('session_participants').update({ statut }).eq('id', p.id);
+  };
+  /** Dossiers possibles pour un participant : ceux de son contact (et celui déjà choisi). */
+  const dossiersDe = (p: SessionParticipant) => dossiers.data
+    .filter((d) => (p.contact_id && d.contact_id === p.contact_id) || d.id === p.dossier_id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const setPartDossier = async (p: SessionParticipant, dossierId: string | null) => {
+    const { data, error } = await supabase.from('session_participants').update({ dossier_id: dossierId }).eq('id', p.id).select('id');
+    if (error || !data?.length) {
+      alert(`Dossier non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`);
+      return;
+    }
+    setParticipants((prev) => prev.map((x) => (x.id === p.id ? { ...x, dossier_id: dossierId } : x)));
   };
   const removeParticipant = async (p: SessionParticipant) => {
     await supabase.from('session_participants').delete().eq('id', p.id);
@@ -538,15 +552,38 @@ export default function Calendrier() {
           ) : (
             <>
               <ul className="mb-3 space-y-2">
-                {participants.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
-                    <span className="flex-1 text-sm text-fg">{fullName(p.prenom, p.nom)}{p.email && <span className="text-muted"> · {p.email}</span>}</span>
+                {participants.map((p) => {
+                  // `dossier_id` absent : la colonne n'existe pas encore en base, rien à choisir.
+                  const choix = p.dossier_id === undefined ? [] : dossiersDe(p);
+                  const aChoisir = choix.length > 1 && !p.dossier_id;
+                  return (
+                  <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line px-3 py-2">
+                    <span className="min-w-[160px] flex-1 text-sm text-fg">{fullName(p.prenom, p.nom)}{p.email && <span className="text-muted"> · {p.email}</span>}</span>
+                    {choix.length > 0 && (
+                      <span className="flex items-center gap-1">
+                        <select
+                          className={`input max-w-[220px] py-1 text-xs ${aChoisir ? 'border-amber-500 text-amber-700 dark:text-amber-400' : ''}`}
+                          value={p.dossier_id ?? ''} onChange={(e) => void setPartDossier(p, e.target.value || null)}
+                          title={aChoisir
+                            ? 'Ce contact a plusieurs dossiers : choisissez celui de cette session'
+                            : 'Dossier dans lequel cette session, son émargement et ses évaluations sont rangés'}>
+                          <option value="">{aChoisir ? 'Dossier à choisir…' : 'Aucun dossier'}</option>
+                          {choix.map((d) => <option key={d.id} value={d.id}>{d.reference} · {d.intitule}</option>)}
+                        </select>
+                        {p.dossier_id && (
+                          <Link to={`/dossiers/${p.dossier_id}`} title="Ouvrir le dossier" className="rounded p-1 text-muted hover:text-brand-600">
+                            <FolderOpen className="h-4 w-4" />
+                          </Link>
+                        )}
+                      </span>
+                    )}
                     <select className="input max-w-[130px] py-1 text-xs" value={p.statut} onChange={(e) => setPartStatut(p, e.target.value as ParticipantStatut)}>
                       {PART_STATUTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
                     </select>
                     <button onClick={() => removeParticipant(p)} className="rounded p-1 text-muted hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                   </li>
-                ))}
+                  );
+                })}
                 {participants.length === 0 && <li className="text-sm text-muted">Aucun participant.</li>}
               </ul>
               <div className="grid grid-cols-2 gap-2 rounded-lg bg-surface-2 p-3 sm:grid-cols-4">

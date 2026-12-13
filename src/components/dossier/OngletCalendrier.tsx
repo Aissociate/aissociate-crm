@@ -10,7 +10,12 @@ import type { Contact, SessionFormation, SessionParticipant, Opportunite, Contac
  * contact, pour inscrire (réserver) le bénéficiaire sur une session avec la
  * même mise à jour en cascade (fiche, action de suivi, pipeline).
  */
-export default function OngletCalendrier({ contact, onChanged }: { contact: Contact | null; onChanged: () => void }) {
+export default function OngletCalendrier({ contact, dossierId, onChanged }: {
+  contact: Contact | null;
+  /** Dossier depuis lequel on réserve : l'inscription lui est rattachée. */
+  dossierId?: string;
+  onChanged: () => void;
+}) {
   const [donnees, setDonnees] = useState<{
     sessions: SessionFormation[]; participants: SessionParticipant[]; opps: Opportunite[]; actions: ContactAction[];
   } | null>(null);
@@ -41,6 +46,7 @@ export default function OngletCalendrier({ contact, onChanged }: { contact: Cont
       {!donnees ? <div className="flex justify-center py-8"><Spinner /></div> : (
         <MiniCalendrierContact
           contact={contact}
+          dossierId={dossierId}
           sessions={donnees.sessions}
           participants={donnees.participants}
           opportunites={donnees.opps}

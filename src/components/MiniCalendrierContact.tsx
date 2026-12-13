@@ -41,6 +41,8 @@ type Cascade = {
 
 interface Props {
   contact: Contact;
+  /** Dossier depuis lequel on inscrit (page du dossier) : l'inscription lui est rattachée. */
+  dossierId?: string;
   /** Toutes les sessions du calendrier (chargées par la fiche). */
   sessions: SessionFormation[];
   /** Lignes de participation DU contact. */
@@ -62,7 +64,7 @@ interface Props {
  * étape de l'opportunité) que l'utilisateur valide au cas par cas.
  */
 export default function MiniCalendrierContact({
-  contact, sessions, participants, opportunites, actions, onChanged, onNavigate,
+  contact, dossierId, sessions, participants, opportunites, actions, onChanged, onNavigate,
 }: Props) {
   const { colonnes: colonnesPipeline } = usePipelineColonnes();
   const [mois, setMois] = useState<Date>(new Date());
@@ -111,16 +113,23 @@ export default function MiniCalendrierContact({
     const faits: string[] = [];
 
     // 1 ─ Inscription à la session (déclenche aussi le provisionnement Qualiopi).
-    const { error: errPart } = await supabase.from('session_participants').insert({
+    //     La base rattache seule l'inscription au dossier du contact quand il n'en a qu'un.
+    const { data: inscription, error: errPart } = await supabase.from('session_participants').insert({
       session_id: s.id, contact_id: contact.id,
       nom: contact.nom, prenom: contact.prenom, email: contact.email, statut: 'inscrit',
-    });
+    }).select().maybeSingle();
     if (errPart) {
       setBusy(false);
       alert(`Inscription impossible : ${errPart.message}`);
       return;
     }
     faits.push(`Inscrit à « ${s.titre} » le ${format(parseISO(s.date_debut), 'dd/MM/yyyy')}`);
+    // Inscription faite depuis un dossier : c'est ce dossier-là, même si le contact en a plusieurs.
+    // En deux temps pour que l'inscription réussisse même si le rattachement échoue.
+    if (dossierId && inscription && inscription.dossier_id !== dossierId) {
+      const { error } = await supabase.from('session_participants').update({ dossier_id: dossierId }).eq('id', inscription.id);
+      if (error) faits.push('⚠ Session non rattachée au dossier : à faire depuis la liste « Sessions de ce dossier »');
+    }
 
     // 2 ─ Action de suivi à la date de la session : c'est elle qui empêche
     //     l'opportunité de basculer en stand-by dans le pipeline.
