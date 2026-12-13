@@ -43,6 +43,7 @@ const MISES_A_JOUR: Record<string, { table: string; idArg: string; champs: (a: R
   proposer_action_faite: { table: "contact_actions", idArg: "action_id", champs: () => ["faite", "description"] },
   proposer_maj_statut_devis: { table: "devis", idArg: "devis_id", champs: () => ["statut"] },
   proposer_maj_statut_facture: { table: "factures", idArg: "facture_id", champs: () => ["statut", "date_reglement", "mode_reglement"] },
+  proposer_lien_visio_session: { table: "sessions_formation", idArg: "session_id", champs: () => ["lien_visio"] },
   // Créations qui modifient aussi une ligne existante.
   proposer_creation_entreprise: { table: "contacts", idArg: "contact_id", champs: () => ["entreprise_id"] },
   proposer_conversion_lead: { table: "contact_requests", idArg: "lead_id", champs: () => ["status", "contact_id"] },
