@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { appliquerAnnulation, instantane, planAnnulation } from '../../../supabase/functions/agent/annulation';
-import { decrireMetier, executerMetier, type CtxMetier } from '../../../supabase/functions/_shared/agent/outils_metier';
+import { decrireMetier, enregistrerVisioContact, executerMetier, lireMetier, type CtxMetier } from '../../../supabase/functions/_shared/agent/outils_metier';
 import { decrirePiecesJointes, listerPiecesJointes } from '../../../supabase/functions/_shared/agent/pieces_jointes';
 import { MODELE_STT_DEFAUT, MODELE_STT_SECOURS, transcrire } from '../../../supabase/functions/_shared/stt';
 import { fauxDb, type FauxDb } from './fauxSupabase';
@@ -227,6 +227,71 @@ describe('outils métier', () => {
     it('nomme sans stagiaire une convocation commune', async () => {
       const db = fauxDb({ ...tables, qualiopi_dossier_docs: [{ ...tables.qualiopi_dossier_docs[0], fichier_url: 's1/convocation-groupe-l1.pdf' }] });
       expect((await listerPiecesJointes(client(db), { contact_id: 'c1' }))[0].nom).toBe('Convocation.pdf');
+    });
+  });
+
+  describe('lien de visio', () => {
+    const tables = () => ({
+      contacts: [
+        { id: 'c1', nom: 'Martin', prenom: 'Cyril', lien_visio: 'https://meet.jit.si/Aissociate-CyrilMartin-abc' },
+        { id: 'c2', nom: 'Hoarau', prenom: 'Marie', lien_visio: null },
+      ],
+      sessions_formation: [{ id: 's1', titre: 'IA au quotidien', lien_visio: null }],
+    });
+    type Lien = { lien_visio: string; enregistre: boolean; consigne?: string };
+
+    it('rend la salle déjà enregistrée du contact', async () => {
+      const r = await lireMetier(ctx(fauxDb(tables())), 'lien_visio', { contact_id: 'c1' }) as Lien;
+      expect(r).toMatchObject({ lien_visio: 'https://meet.jit.si/Aissociate-CyrilMartin-abc', enregistre: true });
+    });
+
+    it("crée un lien sans rien écrire quand le contact ou la session n'en a pas", async () => {
+      const db = fauxDb(tables());
+      const contact = await lireMetier(ctx(db), 'lien_visio', { contact_id: 'c2' }) as Lien;
+      expect(contact.lien_visio).toMatch(/^https:\/\/meet\.jit\.si\/Aissociate-MarieHoarau-/);
+      expect(contact).toMatchObject({ enregistre: false, consigne: expect.stringContaining('proposer_envoi_email') });
+      const session = await lireMetier(ctx(db), 'lien_visio', { session_id: 's1' }) as Lien;
+      expect(session).toMatchObject({ enregistre: false, consigne: expect.stringContaining('proposer_lien_visio_session') });
+      expect(db.tables.contacts[1].lien_visio).toBeNull();
+      expect(db.tables.sessions_formation[0].lien_visio).toBeNull();
+      expect(db.journal.filter((j) => j.op !== 'select')).toEqual([]);
+    });
+
+    it('crée une salle ponctuelle à partir du titre, et refuse une fiche hors périmètre', async () => {
+      const r = await lireMetier(ctx(fauxDb()), 'lien_visio', { titre: 'Démo Studio IA' }) as Lien;
+      expect(r.lien_visio).toMatch(/^https:\/\/meet\.jit\.si\/Aissociate-DemoStudioIa-/);
+      expect(await lireMetier(ctx(fauxDb()), 'lien_visio', { contact_id: 'inconnu' })).toEqual({ erreur: expect.stringContaining('introuvable') });
+    });
+
+    it('enregistre le lien sur la session, et se défait', async () => {
+      const db = fauxDb(tables());
+      const args = { session_id: 's1', lien_visio: 'https://meet.jit.si/Aissociate-IA-xyz' };
+      expect(await decrireMetier(ctx(db), 'proposer_lien_visio_session', args)).toContain('Enregistrer le lien de visioformation');
+      expect(await decrireMetier(ctx(db), 'proposer_lien_visio_session', { session_id: 's1', lien_visio: 'javascript:alert(1)' }))
+        .toEqual({ erreur: expect.stringContaining('invalide') });
+      // Copie : le faux client rend la ligne elle-même, modifiée ensuite par l'exécution.
+      const avant = structuredClone(await instantane(client(db), 'proposer_lien_visio_session', args));
+      const r = await executerMetier(exec(db), 'proposer_lien_visio_session', args);
+      expect(r).toMatchObject({ ok: true, entite: 'sessions_formation', entite_id: 's1', resultat: { lien_visio: args.lien_visio } });
+      expect(db.tables.sessions_formation[0].lien_visio).toBe(args.lien_visio);
+      const plan = planAnnulation('proposer_lien_visio_session', args, { entite: 'sessions_formation', entite_id: 's1' }, avant);
+      expect(plan).toMatchObject({ possible: true, etapes: [{ op: 'update', table: 'sessions_formation', id: 's1', valeurs: { lien_visio: null } }] });
+    });
+
+    it('génère le lien de la session quand aucun n’est fourni', async () => {
+      const db = fauxDb(tables());
+      await executerMetier(exec(db), 'proposer_lien_visio_session', { session_id: 's1' });
+      expect(db.tables.sessions_formation[0].lien_visio).toMatch(/^https:\/\/meet\.jit\.si\/Aissociate-IaAuQuotidien-/);
+    });
+
+    it("range la salle sur la fiche du contact sans écraser celle qu'il a déjà", async () => {
+      const db = fauxDb(tables());
+      const lien = 'https://meet.jit.si/Aissociate-Nouvelle-123';
+      expect(await enregistrerVisioContact(client(db), 'c2', lien)).toBe(true);
+      expect(db.tables.contacts[1].lien_visio).toBe(lien);
+      expect(await enregistrerVisioContact(client(db), 'c1', lien)).toBe(false);
+      expect(db.tables.contacts[0].lien_visio).toBe('https://meet.jit.si/Aissociate-CyrilMartin-abc');
+      expect(await enregistrerVisioContact(client(db), 'c2', 'ftp://x')).toBe(false);
     });
   });
 

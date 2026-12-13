@@ -9,6 +9,7 @@
 //     validé la proposition dans le CRM (mode `execute` de `agent`).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { decrireMetier, definitionsMetier, lireMetier } from "./outils_metier.ts";
+import { lienVisioValide } from "../visio.ts";
 import { decrirePiecesJointes, listerPiecesJointes } from "./pieces_jointes.ts";
 import { connaissanceSite, SITE, type SujetSite } from "../site_aissociate.ts";
 
@@ -105,12 +106,13 @@ export function buildTools(ctx: Ctx) {
   // ── Écritures : créent une PROPOSITION à valider par l'utilisateur ──
   if (on("contacts")) {
     tool("proposer_creation_action",
-      "Propose de planifier une action/relance sur un contact (à valider par l'utilisateur).",
+      "Propose de planifier une action/relance sur un contact (à valider par l'utilisateur). Pour un rendez-vous en visio, obtenir le lien avec lien_visio et le passer dans `lien_visio`.",
       {
         contact_id: { type: "string" }, date_action: { type: "string", description: "AAAA-MM-JJ" },
         heure_action: { type: "string", description: "HH:MM (optionnel)" },
         type: { type: "string", description: "Ex: appel, email, rdv, relance" },
         description: { type: "string" },
+        lien_visio: { type: "string", description: "Lien de la salle de visio du contact, renvoyé par l'outil lien_visio : enregistré sur sa fiche à la validation. Ne pas renseigner pour le lien d'une session." },
       }, ["contact_id", "date_action", "type", "description"]);
     tool("proposer_maj_statut_contact",
       "Propose de changer le statut prospect d'un contact (à valider).",
@@ -131,13 +133,14 @@ export function buildTools(ctx: Ctx) {
         recherche: { type: "string", description: "Filtre sur le nom du fichier ou son origine (ex. « devis », « programme »)" },
       });
     tool("proposer_envoi_email",
-      "Propose l'envoi d'un email (à valider ; rien ne part sans validation). Rédiger un corps complet et professionnel. Si le texte annonce un document (« ci-joint », « vous trouverez », devis, programme, convention…), appeler d'abord lister_pieces_jointes et joindre le fichier correspondant via `pieces_jointes` ; ne jamais annoncer une pièce qui n'est pas jointe.",
+      "Propose l'envoi d'un email (à valider ; rien ne part sans validation). Rédiger un corps complet et professionnel. Si le texte annonce un document (« ci-joint », « vous trouverez », devis, programme, convention…), appeler d'abord lister_pieces_jointes et joindre le fichier correspondant via `pieces_jointes` ; ne jamais annoncer une pièce qui n'est pas jointe. Pour inviter à une visio, obtenir le lien avec lien_visio et l'écrire en entier dans le corps.",
       {
         destinataire: { type: "string" }, sujet: { type: "string" },
         corps: { type: "string", description: "Corps du message en texte simple" },
         contact_id: { type: "string", description: "Contact lié, si applicable" },
         dossier_id: { type: "string", description: "Dossier lié, si applicable" },
         pieces_jointes: { type: "array", items: { type: "string" }, description: "Clés renvoyées par lister_pieces_jointes (ex. « piece:… », « coffre:… », « document:… », « qualiopi:… »)" },
+        lien_visio: { type: "string", description: "Lien de la salle de visio du contact, renvoyé par l'outil lien_visio : enregistré sur sa fiche à la validation. Ne pas renseigner pour le lien d'une session." },
       }, ["destinataire", "sujet", "corps"]);
   }
   if (on("pipeline")) {
@@ -448,7 +451,8 @@ async function buildProposalDescription(ctx: Ctx, name: string, a: Record<string
   switch (name) {
     case "proposer_creation_action": {
       const who = await needContact(); if (typeof who !== "string") return who;
-      return `Planifier « ${a.type} » pour ${who} le ${a.date_action}${a.heure_action ? ` à ${a.heure_action}` : ""} — ${a.description}`;
+      const visio = a.lien_visio && !String(a.description).includes(String(a.lien_visio)) ? ` — visio : ${a.lien_visio}` : "";
+      return `Planifier « ${a.type} » pour ${who} le ${a.date_action}${a.heure_action ? ` à ${a.heure_action}` : ""} — ${a.description}${visio}`;
     }
     case "proposer_maj_statut_contact": {
       const who = await needContact(); if (typeof who !== "string") return who;
@@ -462,7 +466,7 @@ async function buildProposalDescription(ctx: Ctx, name: string, a: Record<string
       return `Créer le contact ${[a.prenom, a.nom].filter(Boolean).join(" ")}${a.email ? ` <${a.email}>` : ""}`;
     case "proposer_envoi_email": {
       const pj = Array.isArray(a.pieces_jointes) ? a.pieces_jointes.length : 0;
-      return `Envoyer un email à ${a.destinataire} — objet : « ${a.sujet} »${pj ? ` (${pj} pièce${pj > 1 ? "s" : ""} jointe${pj > 1 ? "s" : ""})` : ""}`;
+      return `Envoyer un email à ${a.destinataire} — objet : « ${a.sujet} »${pj ? ` (${pj} pièce${pj > 1 ? "s" : ""} jointe${pj > 1 ? "s" : ""})` : ""}${a.lien_visio && a.contact_id ? " (lien de visio enregistré sur la fiche)" : ""}`;
     }
     case "proposer_deplacement_opportunite": {
       const { data } = await ctx.db.from("opportunites").select("titre").eq("id", String(a.opportunite_id)).maybeSingle();
@@ -488,6 +492,15 @@ export async function runWriteProposal(ctx: Ctx, name: string, a: Record<string,
     if (!valides.includes(String(a.etape))) {
       return { erreur: `Étape inconnue « ${a.etape} ». Étapes valides : ${valides.join(", ")}.` };
     }
+  }
+  // Lien de visio : seulement un lien http(s), et réellement écrit dans le message.
+  if ((name === "proposer_envoi_email" || name === "proposer_creation_action") && a.lien_visio != null && a.lien_visio !== "") {
+    const lien = lienVisioValide(String(a.lien_visio));
+    if (!lien) return { erreur: "Lien de visio invalide : utiliser le lien renvoyé par l'outil lien_visio." };
+    if (name === "proposer_envoi_email" && !String(a.corps ?? "").includes(lien)) {
+      return { erreur: "Le corps de l'email ne contient pas le lien de visio : l'écrire en entier dans le corps." };
+    }
+    a = { ...a, lien_visio: lien };
   }
   // Pièces jointes : les clés de l'IA sont relues (RLS) et rangées avec leur
   // nom, pour que la carte de validation les affiche et permette de les retirer.

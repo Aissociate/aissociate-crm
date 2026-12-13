@@ -182,7 +182,21 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         groupee: { type: "boolean", description: "Convocation : true = un seul PDF pour tous les stagiaires retenus ; false (défaut) = un PDF par stagiaire" },
       }, ["type"]);
   }
+  if (on("contacts") || on("agenda")) {
+    tool("lien_visio",
+      "Donne le lien de visio Jitsi Meet à transmettre (e-mail d'invitation, rendez-vous, relance, démonstration). contact_id : salle de visio du contact ; session_id : visioformation de la session ; sinon titre : salle ponctuelle. Renvoie le lien déjà enregistré, ou en crée un nouveau (`enregistre: false`) : le passer alors dans `lien_visio` de proposer_envoi_email ou de proposer_creation_action (contact), ou de proposer_lien_visio_session (session), pour qu'il soit conservé à la validation. Toujours passer par cet outil : ne jamais inventer un lien de visio.",
+      {
+        contact_id: { type: "string" }, session_id: { type: "string" },
+        titre: { type: "string", description: "Nom de la salle quand il n'y a ni contact ni session (ex. « Démo Studio IA »)" },
+      });
+  }
   if (on("agenda")) {
+    tool("proposer_lien_visio_session",
+      "Propose d'enregistrer un lien de visioformation sur une session qui n'en a pas (ou de le remplacer). Sans lien_visio, un lien Jitsi Meet est généré à la validation.",
+      {
+        session_id: { type: "string" },
+        lien_visio: { type: "string", description: "Lien renvoyé par l'outil lien_visio, ou lien existant (https://…)" },
+      }, ["session_id"]);
     tool("proposer_creation_session",
       "Propose de planifier une session de formation. En distanciel ou mixte, un lien de visioformation Jitsi Meet est généré à la création (sauf si lien_visio est fourni) ; fiche_session le restitue.",
       {
@@ -277,6 +291,37 @@ export async function lireMetier(ctx: CtxMetier, name: string, a: Record<string,
       if (error) return { erreur: error.message };
       return { plans: data ?? [] };
     }
+    case "lien_visio": {
+      // Lecture seule : un lien Jitsi suffit à ouvrir la salle, rien n'est écrit
+      // ici. Un lien nouveau n'est conservé qu'à la validation d'une proposition.
+      if (a.session_id) {
+        const { data: s } = await db.from("sessions_formation").select("id, titre, lien_visio").eq("id", String(a.session_id)).maybeSingle();
+        if (!s) return { erreur: "Session introuvable (ou hors de votre périmètre)." };
+        const existant = lienVisioValide(s.lien_visio);
+        return existant
+          ? { lien_visio: existant, enregistre: true, pour: `session « ${s.titre} »` }
+          : {
+            lien_visio: genererLienVisio(String(s.titre)), enregistre: false, pour: `session « ${s.titre} »`,
+            consigne: "Lien nouveau, pas encore conservé : le passer dans lien_visio de proposer_lien_visio_session (à proposer en même temps que l'envoi).",
+          };
+      }
+      if (a.contact_id) {
+        const { data: c } = await db.from("contacts").select("id, nom, prenom, lien_visio").eq("id", String(a.contact_id)).maybeSingle();
+        if (!c) return { erreur: "Contact introuvable (ou hors de votre périmètre)." };
+        const qui = fullName(c.prenom, c.nom);
+        const existant = lienVisioValide(c.lien_visio);
+        return existant
+          ? { lien_visio: existant, enregistre: true, pour: qui }
+          : {
+            lien_visio: genererLienVisio(qui || "Visio"), enregistre: false, pour: qui,
+            consigne: "Lien nouveau, pas encore conservé : le passer dans lien_visio de proposer_envoi_email ou de proposer_creation_action pour qu'il soit enregistré sur la fiche à la validation.",
+          };
+      }
+      return {
+        lien_visio: genererLienVisio(str(a.titre) ?? "Visio"), enregistre: false,
+        consigne: "Salle ponctuelle, rattachée à aucune fiche : elle n'est conservée nulle part en dehors du message qui la transmet.",
+      };
+    }
     case "fiche_session": {
       const id = String(a.session_id);
       const { data: session } = await db.from("sessions_formation")
@@ -301,6 +346,20 @@ async function libelleContact(db: SupabaseClient, id: unknown): Promise<string |
   if (!id) return null;
   const { data } = await db.from("contacts").select("nom, prenom").eq("id", String(id)).maybeSingle();
   return data ? fullName(data.prenom, data.nom) : null;
+}
+
+/**
+ * Lien de visio transmis par une action validée (e-mail, rendez-vous) : il
+ * devient la salle du contact, visible dans le bloc « Visio » de sa fiche.
+ * Une salle déjà enregistrée n'est jamais écrasée.
+ */
+export async function enregistrerVisioContact(db: SupabaseClient, contactId: unknown, lien: unknown): Promise<boolean> {
+  const valide = lienVisioValide(str(lien));
+  if (!contactId || !valide) return false;
+  const { data } = await db.from("contacts").select("lien_visio").eq("id", String(contactId)).maybeSingle();
+  if (!data || data.lien_visio) return false;
+  const { error } = await db.from("contacts").update({ lien_visio: valide }).eq("id", String(contactId));
+  return !error;
 }
 
 async function libelleFormation(db: SupabaseClient, id: unknown): Promise<string | null> {
@@ -420,6 +479,13 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
     case "proposer_creation_session": {
       if (a.formation_id && !(await libelleFormation(db, a.formation_id))) return introuvable("Formation");
       return `Planifier la session « ${a.titre} » le ${String(a.date_debut).replace("T", " à ")}${a.lieu ? ` — ${a.lieu}` : ""}${a.modalite ? ` (${a.modalite})` : ""}${a.lien_visio ? ` — visio : ${a.lien_visio}` : modaliteAvecVisio(str(a.modalite)) ? " — lien de visioformation Jitsi généré à la création" : ""}`;
+    }
+    case "proposer_lien_visio_session": {
+      const { data } = await db.from("sessions_formation").select("titre, lien_visio").eq("id", String(a.session_id)).maybeSingle();
+      if (!data) return introuvable("Session");
+      if (a.lien_visio && !lienVisioValide(str(a.lien_visio))) return { erreur: "Lien de visio invalide : il doit commencer par https://." };
+      const lien = lienVisioValide(str(a.lien_visio));
+      return `${data.lien_visio ? "Remplacer" : "Enregistrer"} le lien de visioformation de la session « ${data.titre} »${lien ? ` : ${lien}` : " (lien Jitsi généré à la validation)"}`;
     }
     case "proposer_inscription_session": {
       const who = await libelleContact(db, a.contact_id); if (!who) return introuvable("Contact");
@@ -724,6 +790,14 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
         ...(lienVisio ? { lien_visio: lienVisio } : {}),
       }).select("id").single();
       return error ? echec(error) : { ok: true, entite: "sessions_formation", entite_id: data.id, ...(lienVisio ? { resultat: { lien_visio: lienVisio } } : {}) };
+    }
+    case "proposer_lien_visio_session": {
+      const id = String(a.session_id);
+      const { data: s, error: e1 } = await db.from("sessions_formation").select("titre").eq("id", id).single();
+      if (e1) return echec(e1);
+      const lien = lienVisioValide(str(a.lien_visio)) ?? genererLienVisio(String(s.titre));
+      const { error } = await db.from("sessions_formation").update({ lien_visio: lien }).eq("id", id);
+      return error ? echec(error) : { ok: true, entite: "sessions_formation", entite_id: id, resultat: { lien_visio: lien } };
     }
     case "proposer_inscription_session": {
       const sessionId = String(a.session_id), contactId = String(a.contact_id);
