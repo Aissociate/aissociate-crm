@@ -11,7 +11,7 @@ import { ensureDossierClient } from '@/lib/dossierClient';
 import { isPdf, extractPdfTextFromFile, extractPdfTextFromUrl } from '@/lib/pdfText';
 import type { Document, Contact, Formation } from '@/lib/database.types';
 
-const CATEGORIES = ['general', 'procedure', 'qualiopi', 'modele', 'contractuel', 'reglementaire'];
+const CATEGORIES = ['general', 'procedure', 'qualiopi', 'modele', 'contractuel', 'reglementaire', 'marque'];
 const empty = (): Partial<Document> => ({
   titre: '', categorie: 'general', description: '', fichier_url: '', version: 1, statut: 'actif', tags: [],
   dossier: '', dossier_id: null, chat_direction: false, chat_conseiller: false,

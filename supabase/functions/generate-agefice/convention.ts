@@ -7,6 +7,7 @@
 // pointillés, à compléter à la main, plutôt que d'imprimer une valeur fausse.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "npm:pdf-lib@1.17.1";
 import { apposerCachet, aUnCachet, type ImagesCachet } from "../_shared/cachet.ts";
+import { incorporerLogo, tailleLogo } from "../_shared/marque.ts";
 
 export type ConventionCtx = {
   org: Record<string, string>;
@@ -52,6 +53,8 @@ export type ConventionCtx = {
   ficheProgramme?: { libelle: string; valeur: string }[];
   /** Date de signature (« Fait à … le … ») ; vide → pointillés. */
   faitLe?: string;
+  /** Logo de la marque (PNG ou JPEG) pour l'en-tête de chaque page. */
+  logo?: Uint8Array | null;
   /** Cachet de l'organisme et signature posée par-dessus, apposés sous son bloc. */
   cachet?: ImagesCachet | null;
 };
@@ -99,18 +102,6 @@ function module(x: unknown): { titre: string; contenu: string } {
   return { titre: titre.trim(), contenu: reste.join(" — ").trim() };
 }
 
-async function image(pdf: PDFDocument, url: string | undefined): Promise<PDFImage | null> {
-  if (!url) return null;
-  try {
-    const r = await fetch(url);
-    if (!r.ok) return null;
-    const b = new Uint8Array(await r.arrayBuffer());
-    if (b[0] === 0x89 && b[1] === 0x50) return await pdf.embedPng(b);
-    if (b[0] === 0xff && b[1] === 0xd8) return await pdf.embedJpg(b);
-  } catch (e) { console.error("logo", e); }
-  return null;
-}
-
 type Run = { t: string; b?: boolean; i?: boolean };
 
 export async function construireConvention(c: ConventionCtx): Promise<Uint8Array> {
@@ -118,7 +109,7 @@ export async function construireConvention(c: ConventionCtx): Promise<Uint8Array
   const reg = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const ital = await pdf.embedFont(StandardFonts.HelveticaOblique);
-  const logo = await image(pdf, c.org.logo_url);
+  const logo = await incorporerLogo(pdf, c.logo);
   const ink = rgb(0.1, 0.1, 0.12);
   const gris = rgb(0.45, 0.45, 0.5);
   const trait = rgb(0.55, 0.55, 0.6);
@@ -133,13 +124,14 @@ export async function construireConvention(c: ConventionCtx): Promise<Uint8Array
 
   const enTete = () => {
     if (logo) {
-      // Le logo est un carré à larges marges blanches : on l'agrandit pour que
-      // la partie dessinée ait la taille de celle du modèle Word.
-      const h = 104, w = (logo.width / logo.height) * h;
-      page.drawImage(logo, { x: M - 2, y: H - 12 - h, width: w, height: h });
-      const x = M - 2 + w + 2;
-      page.drawText(txt(org.slogan_1 ?? "FORMATIONS IA"), { x, y: H - 62, size: 15, font: reg, color: ink });
-      page.drawText(txt(org.slogan_2 ?? "LA REUNION"), { x, y: H - 80, size: 15, font: reg, color: ink });
+      // Logo de la charte (large et bas), puis les deux lignes de l'activité
+      // derrière un filet orange, comme la version « branche » du logo.
+      const { w, h } = tailleLogo(logo, 170, 34);
+      page.drawImage(logo, { x: M, y: H - 50 - h, width: w, height: h });
+      const x = M + w + 12;
+      page.drawRectangle({ x, y: H - 50 - h + 3, width: 1.6, height: h - 6, color: rgb(0.918, 0.416, 0.118) });
+      page.drawText(txt(org.slogan_1 ?? "FORMATIONS IA"), { x: x + 9, y: H - 50 - h / 2 + 3, size: 10.5, font: bold, color: ink });
+      page.drawText(txt(org.slogan_2 ?? "LA REUNION"), { x: x + 9, y: H - 50 - h / 2 - 10, size: 10.5, font: reg, color: ink });
     } else {
       page.drawText(txt(org.nom ?? ""), { x: M, y: H - 70, size: 18, font: bold, color: ink });
     }

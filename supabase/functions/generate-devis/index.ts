@@ -6,6 +6,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { incorporerLogo, logoDocuments, tailleLogo } from "../_shared/marque.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -92,20 +93,14 @@ Deno.serve(async (req: Request) => {
 
     // 1) Logo (haut gauche)
     let logoBottom = y;
-    if (org.logo_url) {
-      try {
-        const r = await fetch(org.logo_url);
-        if (r.ok) {
-          const bytes = new Uint8Array(await r.arrayBuffer());
-          const ct = (r.headers.get("content-type") ?? "").toLowerCase();
-          const isPng = ct.includes("png") || org.logo_url.toLowerCase().includes(".png");
-          const img = isPng ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
-          const sc = Math.min(150 / img.width, 55 / img.height);
-          const w = img.width * sc, h = img.height * sc;
-          page.drawImage(img, { x: M, y: y - h, width: w, height: h });
-          logoBottom = y - h - 14;
-        }
-      } catch { /* en-tête sans logo */ }
+    {
+      // Logo de la marque (espace documentaire, à défaut celui de la charte).
+      const img = await incorporerLogo(pdf, await logoDocuments(sb));
+      if (img) {
+        const { w, h } = tailleLogo(img, 150, 34);
+        page.drawImage(img, { x: M, y: y - h, width: w, height: h });
+        logoBottom = y - h - 14;
+      }
     }
     if (logoBottom === y) logoBottom = y - 6;
 

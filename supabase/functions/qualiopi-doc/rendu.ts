@@ -3,6 +3,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "npm:pdf-lib@1.17.1";
 import type { Modele } from "./modeles.ts";
 import { apposerCachet, aUnCachet, type ImagesCachet } from "../_shared/cachet.ts";
+import { tailleLogo } from "../_shared/marque.ts";
 
 // WinAnsi garde aussi tirets, guillemets typographiques et points de suspension.
 export function cleanAnsi(s: unknown): string {
@@ -42,8 +43,14 @@ export async function rendreModele(pdf: PDFDocument, m: Modele, org: Record<stri
     page.drawText(s, { x: (W - f.widthOfTextAtSize(s, size)) / 2, y, size, font: f, color });
   };
 
-  if (logo) { const w = 70, h = (logo.height / logo.width) * w; page.drawImage(logo, { x: M, y: H - M - h + 14, width: w, height: h }); }
-  centre((org.nom || "Aissociate").toUpperCase(), fontB, 20); y -= 16;
+  // En-tête : le logo de la marque, centré, tient lieu de nom ; sans logo, le nom en capitales.
+  if (logo) {
+    const { w, h } = tailleLogo(logo, 170, 34);
+    page.drawImage(logo, { x: (W - w) / 2, y: y - 6, width: w, height: h });
+  } else {
+    centre((org.nom || "Aissociate").toUpperCase(), fontB, 20);
+  }
+  y -= 16;
   centre("Organisme de formation professionnelle", font, 9.5, gris); y -= 34;
   centre(m.titre.toUpperCase(), fontB, 16); y -= 28;
 
