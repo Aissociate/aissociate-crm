@@ -310,7 +310,14 @@ export type Facture = Timestamps & {
   objet: string | null; conditions: string | null; notes: string | null; fichier_url: string | null;
   date_reglement: string | null; mode_reglement: string | null;
   qonto_transaction_id: string | null; rapproche_le: string | null; owner_id: string | null;
+  /** 'hors_crm' : facture émise dans un autre outil et reprise ici (sans PDF). */
+  origine?: FactureOrigine;
+  /** Nom du client tel que sur la facture, quand aucune fiche n'est rattachée. */
+  client_nom?: string | null;
+  /** Origine du financement (cadre C du bilan) sans financeur du CRM rattaché. */
+  financement_type?: FinancementType | null;
 };
+export type FactureOrigine = 'crm' | 'hors_crm';
 export type FactureLigne = {
   id: string; facture_id: string; designation: string; description: string | null;
   quantite: number; unite: string; prix_unitaire_ht: number; ordre: number; created_at: string;

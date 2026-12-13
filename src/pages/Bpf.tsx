@@ -1,32 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Download, Info } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, Download, Info } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { PageHeader, Card, StatCard, Table, Spinner, Button, EmptyState } from '@/components/ui';
-import { formatMoney } from '@/lib/utils';
-import type { Facture, SessionFormation, SessionParticipant, Formation, Financeur, FinancementType } from '@/lib/database.types';
+import { cn, formatDate, formatMoney } from '@/lib/utils';
+import { derniereFacture, joursDepuis, produitsCadreC, SEUIL_TROU_SAISIE_JOURS } from '@/lib/facturesEmises';
+import type { Facture, SessionFormation, SessionParticipant, Formation, Financeur } from '@/lib/database.types';
 
 /**
  * BPF — Bilan Pédagogique et Financier (Cerfa 10443).
  * Pré-remplit les rubriques à partir des données du CRM :
  *   - Cadre C (origine des produits) : factures émises dans l'année, ventilées
- *     par type de financeur.
+ *     par type de financeur. Les factures sont émises hors du CRM et reprises
+ *     dans la page « Factures émises » (saisie ou import) ; le calcul est dans
+ *     `@/lib/facturesEmises`.
  *   - Cadre F (stagiaires) : participants des sessions de l'année.
  *   - Heures-stagiaires : durée de la formation × participants (repli : durée
  *     réelle de la session si la formation n'est pas rattachée).
  * Les montants restent à vérifier avant télédéclaration (les rubriques sans
  * données CRM — sous-traitance, formateurs externes — sont à compléter).
  */
-
-// Rubriques du cadre C du Cerfa, par type de financeur du CRM.
-const BPF_RUBRIQUES: { code: string; label: string; types: FinancementType[] }[] = [
-  { code: 'C.1', label: 'Entreprises (fonds propres)', types: ['entreprise'] },
-  { code: 'C.2', label: 'OPCO / dispositifs paritaires', types: ['opco', 'transition_pro'] },
-  { code: 'C.3', label: 'CPF (Caisse des dépôts)', types: ['cpf'] },
-  { code: 'C.4', label: 'Pouvoirs publics (France Travail, Région…)', types: ['france_travail', 'pole_emploi', 'conseil_regional'] },
-  { code: 'C.5', label: "Fonds d'assurance formation de non-salariés (AGEFICE…)", types: ['agefice'] },
-  { code: 'C.6', label: 'Particuliers (fonds propres)', types: ['particulier'] },
-  { code: 'C.7', label: 'Autres origines', types: ['autre'] },
-];
 
 const heures = (s: SessionFormation, f: Formation | undefined): number => {
   if (f?.duree_heures) return Number(f.duree_heures) || 0;
@@ -50,20 +43,12 @@ export default function Bpf() {
 
   const calc = useMemo(() => {
     const y = String(annee);
-    const finById = new Map(financeurs.data.map((f) => [f.id, f]));
     const forById = new Map(formations.data.map((f) => [f.id, f]));
 
     // Cadre C — produits : factures émises dans l'année (hors brouillons/annulées).
-    const factAnnee = factures.data.filter((f) =>
-      f.date_emission.startsWith(y) && f.statut !== 'brouillon' && f.statut !== 'annulee');
-    const produits = BPF_RUBRIQUES.map((r) => {
-      const rows = factAnnee.filter((f) => {
-        const t = f.financeur_id ? finById.get(f.financeur_id)?.type : undefined;
-        return t ? r.types.includes(t) : r.code === 'C.6'; // sans financeur → particulier/direct
-      });
-      return { ...r, montant: rows.reduce((s, f) => s + (Number(f.total_ht) || 0), 0), nb: rows.length };
-    });
-    const totalProduits = produits.reduce((s, p) => s + p.montant, 0);
+    const { produits, total: totalProduits } = produitsCadreC(factures.data, financeurs.data, annee);
+    // Dernière facture connue, toutes années : un trou de saisie doit se voir.
+    const derniere = derniereFacture(factures.data);
 
     // Cadres E/F — sessions et stagiaires de l'année.
     const sessAnnee = sessions.data.filter((s) => s.date_debut.startsWith(y));
@@ -94,7 +79,7 @@ export default function Bpf() {
     }
 
     return {
-      produits, totalProduits,
+      produits, totalProduits, derniere,
       sessions: sessAnnee.length, stagiaires, distincts: contactsDistincts.size,
       heuresStagiaires: Math.round(heuresStagiaires),
       parFormation: [...parFormation.values()].sort((a, b) => b.heures - a.heures),
@@ -149,6 +134,23 @@ export default function Bpf() {
         <div className="flex justify-center py-16"><Spinner className="h-7 w-7" /></div>
       ) : (
         <div className="space-y-6">
+          {(() => {
+            const d = calc.derniere;
+            const jours = d ? joursDepuis(d.date_emission) : null;
+            const alerte = jours === null || jours > SEUIL_TROU_SAISIE_JOURS;
+            return (
+              <p className={cn('flex items-start gap-2 border p-3 text-sm', alerte ? 'border-amber-500/40 bg-amber-500/10 text-fg' : 'border-line bg-surface-2 text-muted')}>
+                {alerte ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" /> : <Info className="mt-0.5 h-4 w-4 shrink-0" />}
+                <span>
+                  {d
+                    ? <>Dernière facture connue : <strong>{d.numero}</strong> du <strong>{formatDate(d.date_emission)}</strong> (il y a {jours} jour{jours! > 1 ? 's' : ''}). </>
+                    : <>Aucune facture connue. </>}
+                  {alerte && 'Si des factures ont été émises depuis, le cadre C est incomplet. '}
+                  <Link to="/factures" className="font-medium text-brand-600 underline">Saisir ou importer les factures émises</Link>
+                </span>
+              </p>
+            );
+          })()}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard label="Produits de formation (HT)" value={formatMoney(calc.totalProduits)} hint={`Factures émises en ${annee}`} />
             <StatCard label="Sessions réalisées" value={calc.sessions} />
@@ -159,7 +161,7 @@ export default function Bpf() {
           <Card>
             <h2 className="mb-3 text-base font-semibold text-fg">Cadre C — Origine des produits</h2>
             {calc.totalProduits === 0 ? (
-              <EmptyState title="Aucune facture émise sur l'exercice" message="Le cadre C se remplit à partir du module Factures." />
+              <EmptyState title="Aucune facture émise sur l'exercice" message="Le cadre C se remplit à partir de la page « Factures émises »." />
             ) : (
               <Table head={<tr><th className="px-4 py-3">Rubrique</th><th className="px-4 py-3">Origine</th><th className="px-4 py-3 text-right">Montant HT</th><th className="px-4 py-3 text-right">Factures</th></tr>}>
                 {calc.produits.filter((p) => p.montant > 0 || p.nb > 0).map((p) => (

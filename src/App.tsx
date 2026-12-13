@@ -22,6 +22,7 @@ const Tresorerie = lazy(() => import('@/pages/Tresorerie'));
 const Positionnement = lazy(() => import('@/pages/Positionnement'));
 const Evaluations = lazy(() => import('@/pages/Evaluations'));
 const Bpf = lazy(() => import('@/pages/Bpf'));
+const FacturesEmises = lazy(() => import('@/pages/FacturesEmises'));
 const Dossiers = lazy(() => import('@/pages/Dossiers'));
 const DossierDetail = lazy(() => import('@/pages/DossierDetail'));
 const Calendrier = lazy(() => import('@/pages/Calendrier'));
@@ -140,6 +141,7 @@ export default function App() {
         <Route path="/devis" element={<Devis />} />
         <Route path="/tresorerie" element={<ProtectedRoute managerOnly><Tresorerie /></ProtectedRoute>} />
         <Route path="/bpf" element={<ProtectedRoute managerOnly><Bpf /></ProtectedRoute>} />
+        <Route path="/factures" element={<ProtectedRoute managerOnly><FacturesEmises /></ProtectedRoute>} />
         <Route path="/dossiers" element={<Dossiers />} />
         <Route path="/dossiers/:id" element={<DossierDetail />} />
         <Route path="/calendrier" element={<Calendrier />} />
