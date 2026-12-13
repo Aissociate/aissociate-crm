@@ -43,6 +43,14 @@ active ou désactive, et des demandes prêtes à l'emploi.
   du pouvoir, sans réécrire sa consigne. Le premier champ à choix devient la question en un clic, le premier texte
   obligatoire devient la précision (écrite ou dictée), le reste s'affiche en dessous. Un pouvoir ajouté depuis le
   CRM est donc guidé d'office. Le catalogue peut reformuler : `recoit` sur le pouvoir, `question` sur un champ.
+- **Première mission** (`supabase/functions/studio/premiere_mission.ts`, pur et testé ; carte `aujourdhui/PremiereMission.tsx`) :
+  tant que l'espace n'a aucune conversation, `me.premiere_mission` propose une mission tirée du questionnaire
+  (agent demandé, nom et activité de l'entreprise), lancée en un clic depuis « Aujourd'hui ». Faisable sans outil relié.
+- **Relance des stages** (`relance_stage.ts`, règles et textes dans `relance_stage_regles.ts`) : passe avec la tâche
+  quotidienne `studio-ameliorations`. E-mail au propriétaire (démo en visio ; rappel des contrats à 80 % des heures)
+  et action à faire sur la fiche du contact. Réglage `parametres.studio_relance_stage` = `{actif, a_blanc, exclus}`,
+  éteint par défaut ; `a_blanc` liste les destinataires dans `job_runs` sans rien envoyer ; aperçu : `admin_relance_stage`.
+  Une relance par motif et par mois (table `studio_relances_stage`), 7 jours entre deux, deux relances « inactif » au plus.
 - **Résultat dans « Aujourd'hui »** : `chat {…, pouvoir, mission: true}` soumet la réponse comme livrable à valider
   (`livrables.ts` › `soumettreMission`), sauf réponse vide, relais vers un collègue, ou proposition déjà déposée par
   l'agent pendant la mission. Visuels et vidéos restent dans « Contenus ».

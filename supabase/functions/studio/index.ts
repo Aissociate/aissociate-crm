@@ -66,6 +66,8 @@
 //   cron    controle_cron {cle} (pg_cron quotidien) → contrôle du parcours client, alerte e-mail si problème (controle.ts)
 //   admin   admin_harnais {workspace_id} → (re)génère le harnais métier de l'espace par l'IA, en arrière-plan (harnais.ts)
 //   cron    ameliorations_cron {cle} (pg_cron quotidien) → propositions d'amélioration tirées des conversations, déposées dans CRM › Développement (ameliorations.ts)
+//           le même passage relance les espaces en Stage (relance_stage.ts), si parametres.studio_relance_stage l'active
+//   admin   admin_relance_stage → espaces en Stage à relancer aujourd'hui (aperçu, aucun envoi)
 //   cron    taches_cron {cle} (pg_cron horaire) → tache_executer {cle, id} par tâche échue, chacune dans sa propre instance
 // Veille, contacts et mailings (veille.ts, mailing.ts) :
 //   client  flux | flux_ajouter {url} | flux_basculer {id, actif} | flux_supprimer {id} | flux_actualiser
@@ -98,6 +100,7 @@ import { facturationEspace, facturationEspaces, tarifConnecteurs } from "./factu
 import * as stripe from "./stripe.ts";
 import * as controle from "./controle.ts";
 import * as ameliorations from "./ameliorations.ts";
+import * as relanceStage from "./relance_stage.ts";
 import * as harnais from "./harnais.ts";
 import * as courriel from "./courriel.ts";
 import * as essai from "./essai.ts";
@@ -188,6 +191,8 @@ async function admin(sb: SupabaseClient, action: string, body: Record<string, un
   if (action === "admin_modeles") return await listerModeles(sb);
   // Contrôle du parcours client à la demande (l'e-mail d'alerte part seulement si demandé).
   if (action === "admin_controle") return json(await controle.executer(sb, { envoyer: body.envoyer === true }));
+  // Aperçu des relances de stage : liste des destinataires, sans aucun envoi.
+  if (action === "admin_relance_stage") return json(await relanceStage.analyser(sb, { aBlanc: true }));
   // Serveur MCP d'un client : on vérifie qu'il répond et ce qu'il expose avant de le passer en « Connecté ».
   if (action === "admin_tester_mcp") {
     const s = await mcpClient.serveurDeLEspace(sb, null, String(body.id ?? "")).catch(() => null);
@@ -396,7 +401,8 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true });
       }
       if (action === "ameliorations_cron") {
-        const travail = ameliorations.executer(sb);
+        // Même passage quotidien : relance des espaces en Stage (relance_stage.ts), éteinte tant que son réglage ne l'allume pas.
+        const travail = Promise.allSettled([ameliorations.executer(sb), relanceStage.executer(sb)]);
         (globalThis as unknown as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil(travail);
         return json({ ok: true });
       }
@@ -426,7 +432,7 @@ Deno.serve(async (req: Request) => {
 
     // ── Administration CRM ──
     if (["admin_create_user", "admin_set_password", "admin_modeles", "admin_harness_defaut", "admin_rapport", "admin_connexions",
-      "admin_invitation", "admin_provisionner", "admin_suspendre", "admin_journal", "admin_liaison", "admin_facturation_connecteurs", "admin_controle", "admin_tester_mcp", "admin_tester_api", "admin_harnais"].includes(action)) {
+      "admin_invitation", "admin_provisionner", "admin_suspendre", "admin_journal", "admin_liaison", "admin_facturation_connecteurs", "admin_controle", "admin_relance_stage", "admin_tester_mcp", "admin_tester_api", "admin_harnais"].includes(action)) {
       const managerId = await estManager(req);
       if (!managerId) return json({ error: "Réservé aux managers du CRM" }, 403);
       return await admin(sb, action, body, managerId);

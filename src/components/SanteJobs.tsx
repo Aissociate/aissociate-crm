@@ -20,6 +20,7 @@ const ATTENDUS: Record<string, { label: string; maxHeures: number }> = {
   'qonto-sync': { label: 'Rapprochement Qonto', maxHeures: 30 },
   'qualiopi-cron': { label: 'Envoi des évaluations (Qualiopi)', maxHeures: 30 },
   'studio-ameliorations': { label: 'Studio — propositions tirées des conversations', maxHeures: 30 },
+  'studio-relance-stage': { label: 'Studio — relance des espaces en stage', maxHeures: 30 },
 };
 
 export default function SanteJobs() {

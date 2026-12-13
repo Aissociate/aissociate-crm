@@ -13,6 +13,7 @@ import { useStudio } from '../StudioApp';
 import { CarteDecision, LigneRepliee, LigneSuite, type Contexte } from '../aujourdhui/CarteDecision';
 import CarteNouveaute from '../aujourdhui/CarteNouveaute';
 import DemanderLea from '../aujourdhui/DemanderLea';
+import PremiereMission from '../aujourdhui/PremiereMission';
 import DecisionsMobile, { useEstMobile } from '../aujourdhui/DecisionsMobile';
 import { useDecisions, type Decision, type Echeance } from '../aujourdhui/useDecisions';
 
@@ -77,16 +78,17 @@ export default function Aujourdhui() {
 
       <div className="flex flex-wrap items-start gap-7">
         <section aria-label="Décisions en attente" className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">
+          <PremiereMission />
           {!decisions.pret ? (decisions.erreur ? null : <Chargement />) : mobile ? (
             <DecisionsMobile decisions={decisions} ctx={ctx} />
-          ) : decisions.decisions.length === 0 ? (
+          ) : decisions.decisions.length === 0 ? (me.premiere_mission ? null : (
             <div className="rounded-none border border-[#E6DCD2] bg-white p-6">
               <p className="text-[19px] font-bold">Rien n'attend votre accord.</p>
               <p className="mt-1 text-[15px] text-[#615850]">
                 Dès qu'un agent prépare un e-mail, une publication ou un document, il apparaît ici pour que vous décidiez.
               </p>
             </div>
-          ) : decisions.decisions.map((d) => {
+          )) : decisions.decisions.map((d) => {
             const suite = decisions.suites[d.id];
             if (suite) return <LigneSuite key={d.id} d={d} suite={suite} decisions={decisions} ctx={ctx} />;
             return d.id === decisions.courante?.id

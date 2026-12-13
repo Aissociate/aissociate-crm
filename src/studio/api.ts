@@ -64,6 +64,8 @@ export type Me = {
     minutes_gagnees_mois: number; minutes_gagnees_total: number; ressources_actives: number; livrables_a_valider?: number;
   };
   conversations: Conversation[];
+  /** Première ouverture : mission tirée du questionnaire, à lancer en un clic (null dès qu'une conversation existe). */
+  premiere_mission?: { agent_id: string; titre: string; message: string } | null;
 };
 
 export class SessionExpiree extends Error {}
