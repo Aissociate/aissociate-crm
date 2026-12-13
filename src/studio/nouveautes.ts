@@ -23,6 +23,17 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-premiere-mission',
+    date: '2026-12-14',
+    titre: 'Une première mission prête à lancer, dès votre arrivée',
+    texte: [
+      "Quand vous ouvrez votre Studio pour la première fois, l'accueil n'est plus vide : une première mission vous attend, écrite à partir de vos réponses au questionnaire d'inscription, avec le nom de votre entreprise et votre activité.",
+      "Elle s'adresse à l'un des agents que vous avez choisis : trois publications pour Hugo, un e-mail de prospection pour Sam, des relances de facture pour Théo… Cliquez sur « Lancer la mission » et vous avez un premier résultat en quelques minutes, sans rien avoir à relier ni à régler.",
+      "Rien n'est envoyé ni publié : l'agent prépare, vous relisez. La proposition disparaît dès que vous avez confié une première demande.",
+    ],
+    lien: { to: '/studio', label: "Ouvrir l'accueil" },
+  },
+  {
     id: '2026-12-factures-pieces-jointes',
     date: '2026-12-07',
     titre: 'Vos agents lisent les factures reçues par e-mail',

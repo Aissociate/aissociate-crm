@@ -21,6 +21,8 @@ import * as consignes from "./consignes.ts";
 import * as pouvoirs from "./pouvoirs.ts";
 import { pouvoirsQualiopi } from "./qualiopi.ts";
 import { autorise, type Session } from "./socle.ts";
+import { premiereMission, type PremiereMission } from "./premiere_mission.ts";
+import { type Reponses } from "./questionnaire.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Veille, contacts, mailings
@@ -185,6 +187,18 @@ export async function construireMe(sb: SupabaseClient, s: Session) {
   // Nouveautés (src/studio/nouveautes.ts) : dernière entrée vue. Même précaution : colonne absente = champ omis.
   const { data: nouv, error: eNouv } = await sb.from("studio_users").select("nouveaute_vue").eq("id", s.user.id).maybeSingle();
   const autonome = await chargerReglage(sb, s.ws.id).then((r) => r.disponible && autonomieActive(r.reglage)).catch(() => false);
+  // Première ouverture (aucune conversation dans l'espace) : mission guidée tirée du questionnaire (premiere_mission.ts).
+  let mission: PremiereMission | null = null;
+  if (!(conversations ?? []).length && !(reponses ?? []).length) {
+    const { count: nbConversations } = await sb.from("studio_conversations").select("id", { count: "exact", head: true }).eq("workspace_id", s.ws.id);
+    if (nbConversations === 0) {
+      const { data: demande } = await sb.from("studio_onboarding").select("agents, reponses").eq("workspace_id", s.ws.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      mission = premiereMission({
+        ouverts: agents.map((a) => String(a.id)), souhaites: (demande?.agents as string[] | null) ?? [],
+        reponses: (demande?.reponses ?? {}) as Reponses, nomEspace: s.ws.nom,
+      });
+    }
+  }
   const mois = debutMois();
   let minutesTotal = 0, minutesMois = 0, reponsesMois = 0;
   for (const r of reponses ?? []) {
@@ -215,5 +229,6 @@ export async function construireMe(sb: SupabaseClient, s: Session) {
       ressources_actives: nbRessources ?? 0, livrables_a_valider: aValider ?? 0,
     },
     conversations: conversations ?? [],
+    premiere_mission: mission,
   };
 }
