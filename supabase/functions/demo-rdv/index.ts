@@ -12,6 +12,8 @@
 //   deplacer  { token, debut }       → nouveau créneau
 //   annuler   { token }
 //   confirmer { token }              → présence confirmée
+//   issue     { id, issue, relancer? } → équipe du CRM (connectée) : « honore » ou « absent »,
+//                                      avec e-mail « nous nous sommes manqués » si relancer
 //   rappels                          → cron (clé service obligatoire), toutes les 10 min
 //
 // Côté CRM : le prospect arrive par contact_requests (déclencheur lead_to_contact),
@@ -44,7 +46,7 @@ type Rdv = {
   nom: string; societe: string | null; email: string; telephone: string | null;
   debut: string; duree_min: number; statut: string; lien_visio: string; sequence: number;
   presence_confirmee_at: string | null; rappel_veille_at: string | null; rappel_heure_at: string | null;
-  created_at: string; updated_at: string | null;
+  created_at: string; updated_at: string | null; relance_absent_at?: string | null;
 };
 
 const erreur = (code: string, message: string, plus: Record<string, unknown> = {}) => json({ erreur: message, code, ...plus });
@@ -94,7 +96,7 @@ const encart = (r: Rdv) =>
 const descriptionAgenda = (r: Rdv) =>
   `Démo en visio du Studio IA (${r.duree_min} minutes) avec un conseiller Aissociate.\nRejoindre : ${r.lien_visio}\nDéplacer ou annuler : ${lienGestion(r)}`;
 
-type Message = "confirmation" | "modification" | "annulation" | "veille" | "heure";
+type Message = "confirmation" | "modification" | "annulation" | "veille" | "heure" | "absent";
 
 function message(r: Rdv, type: Message): { sujet: string; corps: string } {
   const bonjour = `<p>Bonjour ${html(prenomDe(r.nom))},</p>`;
@@ -131,6 +133,15 @@ ${encart(r)}
 ${encart(r)}
 <p>${bouton(r.lien_visio, "Rejoindre la visio")}</p>
 <p>La visio s'ouvre dans votre navigateur, sans installation. Un imprévu de dernière minute ? ${`<a href="${lienGestion(r)}">Déplacez votre rendez-vous</a>`} ou appelez-nous au 06 92 24 68 60.</p>`),
+      };
+    case "absent":
+      return {
+        sujet: "Nous nous sommes manqués : reprenons un créneau pour votre démo",
+        corps: gabarit("Nous nous sommes manqués", `${bonjour}
+<p>Nous vous attendions pour votre démo du Studio IA, ${html(quand)}. Un imprévu, cela arrive : aucune inquiétude.</p>
+<p>Votre démo vous attend toujours. Choisissez le moment qui vous convient, en un clic :</p>
+<p>${bouton(lienGestion(r), "Choisir un nouveau créneau")}</p>
+<p>Vous préférez qu'on vous appelle ? Répondez simplement à cet e-mail, ou joignez-nous au 06 92 24 68 60.</p>`),
       };
     case "annulation":
       return {
@@ -297,7 +308,9 @@ async function reserver(sb: SupabaseClient, c: Record<string, unknown>): Promise
 async function deplacer(sb: SupabaseClient, c: Record<string, unknown>): Promise<Response> {
   const r = await lireRdv(sb, c.token);
   if (!r) return erreur("introuvable", "Ce lien n'est plus valable.");
-  if (r.statut !== "confirme" || new Date(r.debut).getTime() < Date.now()) return erreur("ferme", "Ce rendez-vous ne peut plus être déplacé. Réservez un nouveau créneau depuis notre site.");
+  // Un rendez-vous manqué (« absent ») se reprend depuis le même lien : il redevient confirmé.
+  const manque = r.statut === "absent";
+  if (!manque && (r.statut !== "confirme" || new Date(r.debut).getTime() < Date.now())) return erreur("ferme", "Ce rendez-vous ne peut plus être déplacé. Réservez un nouveau créneau depuis notre site.");
   const r0 = await reglages(sb);
   const debut = String(c.debut ?? "");
   const libres = async () => creneauxLibres(r0, new Date(), await creneauxPris(sb, r.id));
@@ -306,15 +319,18 @@ async function deplacer(sb: SupabaseClient, c: Record<string, unknown>): Promise
   }
   const { data, error } = await sb.from("demo_rdv").update({
     debut: new Date(debut).toISOString(), sequence: r.sequence + 1, updated_at: new Date().toISOString(),
-    presence_confirmee_at: null, rappel_veille_at: null, rappel_heure_at: null,
-  }).eq("id", r.id).eq("statut", "confirme").select("*").maybeSingle();
+    presence_confirmee_at: null, rappel_veille_at: null, rappel_heure_at: null, statut: "confirme",
+    ...(manque ? { relance_absent_at: null } : {}),
+  }).eq("id", r.id).eq("statut", r.statut).select("*").maybeSingle();
   if (error || !data) {
     if (error?.code === "23505") return erreur("creneau_pris", "Ce créneau vient d'être pris. Choisissez-en un autre.", { creneaux: await libres() });
     throw new Error(error?.message ?? "Rendez-vous non modifié");
   }
   const nouveau = data as Rdv;
-  await majAction(sb, nouveau, "déplacée par le prospect");
-  await prevenirEquipe(sb, nouveau, "Démo en visio déplacée par le prospect", `deplacee-${nouveau.sequence}`);
+  // Après une absence, l'ancienne action du calendrier reste dans l'historique : on en crée une nouvelle.
+  if (manque) nouveau.action_id = null;
+  await majAction(sb, nouveau, manque ? "reprise après une absence" : "déplacée par le prospect");
+  await prevenirEquipe(sb, nouveau, manque ? "Démo en visio reprise après une absence" : "Démo en visio déplacée par le prospect", `deplacee-${nouveau.sequence}`);
   await envoyer(sb, nouveau, "modification");
   return json({ ok: true, rdv: vuePublique(nouveau) });
 }
@@ -345,6 +361,35 @@ async function confirmer(sb: SupabaseClient, c: Record<string, unknown>): Promis
     await majAction(sb, r, "présence confirmée");
   }
   return json({ ok: true, rdv: vuePublique(r) });
+}
+
+/**
+ * Équipe du CRM : après le rendez-vous, dire si le prospect est venu. « absent » peut
+ * envoyer l'e-mail « nous nous sommes manqués », dont le lien permet de reprendre un créneau.
+ */
+async function issue(sb: SupabaseClient, req: Request, c: Record<string, unknown>): Promise<Response> {
+  // Appelant = utilisateur connecté du CRM qui voit ce rendez-vous (RLS de demo_rdv).
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
+  const { data: moi } = await db.auth.getUser();
+  if (!moi?.user) return json({ error: "Non authentifié" }, 401);
+  const id = String(c.id ?? ""), resultat = String(c.issue ?? "");
+  if (!UUID.test(id) || (resultat !== "honore" && resultat !== "absent")) return json({ error: "Demande invalide" }, 400);
+  const { data: visible } = await db.from("demo_rdv").select("id").eq("id", id).maybeSingle();
+  if (!visible) return json({ error: "Rendez-vous introuvable" }, 404);
+  const { data: avant } = await sb.from("demo_rdv").select("*").eq("id", id).maybeSingle();
+  const r = avant as Rdv | null;
+  if (!r || r.statut === "annule") return erreur("ferme", "Ce rendez-vous a été annulé par le prospect.");
+  if (new Date(r.debut).getTime() > Date.now()) return erreur("ferme", "Ce rendez-vous n'a pas encore eu lieu.");
+  const { error } = await sb.from("demo_rdv").update({ statut: resultat, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(error.message);
+  r.statut = resultat;
+  await majAction(sb, r, resultat === "honore" ? "prospect venu" : "PROSPECT ABSENT", true);
+  let relance = false;
+  if (resultat === "absent" && c.relancer && !r.relance_absent_at) {
+    relance = await envoyer(sb, r, "absent");
+    if (relance) await sb.from("demo_rdv").update({ relance_absent_at: new Date().toISOString() }).eq("id", id);
+  }
+  return json({ ok: true, statut: resultat, relance });
 }
 
 /** Cron : rappels de la veille et de l'heure qui précède. Chaque rappel est réservé avant l'envoi, libéré si l'envoi échoue. */
@@ -399,6 +444,7 @@ Deno.serve(async (req: Request) => {
       case "deplacer": return await deplacer(sb, c);
       case "annuler": return await annuler(sb, c);
       case "confirmer": return await confirmer(sb, c);
+      case "issue": return await issue(sb, req, c);
       case "rappels":
         if (req.headers.get("Authorization") !== `Bearer ${SERVICE}`) return json({ error: "Réservé au planificateur" }, 401);
         return await rappels(sb);

@@ -7,6 +7,7 @@ import { genererLienVisio, lienVisioValide } from '@/lib/visio';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import type { Contact } from '@/lib/database.types';
 import { titreSection } from './outils';
+import { DemosContact } from '@/components/DemosVisio';
 
 /**
  * Visio avec le contact (démonstration, rendez-vous à distance) : une salle
@@ -60,6 +61,7 @@ export function VisioContact({ c, onEnregistree }: { c: Contact; onEnregistree: 
           <EnregistrementVisio titre={`Visio avec ${nom}`} lienVisio={lien} contactId={c.id} telephone={c.telephone ?? ''} onTraitee={onEnregistree} />
         </div>
       )}
+      <DemosContact contactId={c.id} onChange={onEnregistree} />
     </section>
   );
 }

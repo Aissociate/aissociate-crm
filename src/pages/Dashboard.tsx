@@ -16,6 +16,7 @@ import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { PageHeader, Card, Spinner, Badge } from '@/components/ui';
+import { DemosTableauDeBord } from '@/components/DemosVisio';
 import { DOSSIER_STATUT_LABELS } from '@/lib/constants';
 import { formatMoney, initials, isConseillerInactif } from '@/lib/utils';
 import type { Dossier, DossierStatut, Opportunite, Profile, ContactRequest, Email, Contact, ContactAction } from '@/lib/database.types';
@@ -447,6 +448,9 @@ export default function Dashboard() {
             <Ligne label="En attente > 90 j" sub={formatMoney(somme(oppStandby90))} value={oppStandby90.length} alerte={oppStandby90.length > 0} />
           </div>
         </Card>
+
+        {/* Démos en visio réservées sur le site (masqué tant qu'il n'y en a aucune) */}
+        <DemosTableauDeBord />
       </div>
 
       {/* ── Suivi des performances (6 indicateurs sur une ligne) ─────────────── */}

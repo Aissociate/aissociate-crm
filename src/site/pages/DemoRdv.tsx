@@ -62,6 +62,8 @@ export default function DemoRdv() {
   };
 
   const actif = rdv?.statut === 'confirme' && !rdv.passe;
+  // Rendez-vous manqué : le même lien permet de reprendre un créneau.
+  const manque = rdv?.statut === 'absent';
   const btn = 'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60';
 
   return (
@@ -86,7 +88,7 @@ export default function DemoRdv() {
           <div className="rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8">
             <p className="text-sm font-semibold uppercase tracking-wider text-orange-600">Votre démo Studio IA</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-              {rdv.statut === 'annule' ? 'Rendez-vous annulé' : rdv.passe ? 'Rendez-vous passé' : `Bonjour ${rdv.prenom}, voici votre rendez-vous`}
+              {rdv.statut === 'annule' ? 'Rendez-vous annulé' : manque ? 'Nous nous sommes manqués' : rdv.passe ? 'Rendez-vous passé' : `Bonjour ${rdv.prenom}, voici votre rendez-vous`}
             </h1>
             <p className={`mt-4 border-l-4 px-4 py-3 ${actif ? 'border-orange-500 bg-orange-50' : 'border-neutral-300 bg-neutral-50 text-neutral-500 line-through'}`}>
               <b>{libelleCreneau(rdv.debut)}</b> <span className="text-sm">(heure de La Réunion)</span><br />
@@ -135,7 +137,17 @@ export default function DemoRdv() {
               </div>
             )}
 
-            {!actif && (
+            {manque && (
+              <div className="mt-6">
+                <p className="mb-4 text-sm text-neutral-700">Un imprévu, cela arrive. Votre démo vous attend toujours : choisissez un nouveau créneau.</p>
+                <ChoixCreneauDemo valeur={choix} onChange={setChoix} creneaux={creneaux} />
+                <button type="button" disabled={!choix || envoi} onClick={() => void agir('deplacer')} className={`${btn} mt-4 bg-orange-500 text-neutral-950 hover:bg-orange-400`}>
+                  {envoi ? 'Enregistrement…' : 'Réserver ce créneau'}
+                </button>
+              </div>
+            )}
+
+            {!actif && !manque && (
               <a href="/#capture" className={`${btn} mt-6 bg-orange-500 text-neutral-950 hover:bg-orange-400`}>Choisir un nouveau créneau</a>
             )}
             <p className="mt-8 text-xs text-neutral-500">Une question ? 06 92 24 68 60 · contact@aissociate.re</p>
