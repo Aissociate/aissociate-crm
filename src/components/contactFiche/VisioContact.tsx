@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Video, Copy, Check, ExternalLink, RefreshCw } from 'lucide-react';
+import { Video, Copy, Check, ExternalLink, RefreshCw, ClipboardList, Forward } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui';
 import { fullName } from '@/lib/utils';
@@ -7,6 +7,8 @@ import { genererLienVisio, lienVisioValide } from '@/lib/visio';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import type { Contact } from '@/lib/database.types';
 import { titreSection } from './outils';
+import { DemosContact } from '@/components/DemosVisio';
+import { DEMANDE_PREPARER_RDV, DEMANDE_SUITE_RDV, demanderAssistant } from '@/lib/assistantContact';
 
 /**
  * Visio avec le contact (démonstration, rendez-vous à distance) : une salle
@@ -60,6 +62,16 @@ export function VisioContact({ c, onEnregistree }: { c: Contact; onEnregistree: 
           <EnregistrementVisio titre={`Visio avec ${nom}`} lienVisio={lien} contactId={c.id} telephone={c.telephone ?? ''} onTraitee={onEnregistree} />
         </div>
       )}
+      <DemosContact contactId={c.id} onChange={onEnregistree} />
+      {/* L'assistant prépare le rendez-vous, puis propose la suite : rien n'est écrit sans validation. */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={() => demanderAssistant(c.id, DEMANDE_PREPARER_RDV)} title="Fiche de préparation : besoin, échanges, objections, questions à poser">
+          <ClipboardList className="h-4 w-4" /> Préparer le rendez-vous
+        </Button>
+        <Button variant="secondary" onClick={() => demanderAssistant(c.id, DEMANDE_SUITE_RDV)} title="Mise à jour de la fiche, prochaine action et e-mail de suivi, à valider">
+          <Forward className="h-4 w-4" /> Suite à donner
+        </Button>
+      </div>
     </section>
   );
 }

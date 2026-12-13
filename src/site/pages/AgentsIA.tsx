@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowRight, BadgeCheck, CalendarCheck, Check, ChevronDown, Clock, FileText, Lock, MessageSquare,
   ShieldCheck, Sparkles, Users, X, Zap,
@@ -10,13 +10,18 @@ import { supabase } from '@/lib/supabase';
 import { APPLICATIONS_UN_CLIC, logoConnecteur } from '@/lib/tarifConnecteurs';
 import { BADGE_DECOUVERTE_JOURS, BADGES_DECOUVERTE, bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser, PROSPECTION, type ContratId } from '../../../supabase/functions/studio/contrats';
 import SamDemo from '../components/SamDemo';
+import ChoixCreneauDemo from '../components/ChoixCreneauDemo';
+import { appelDemo, ErreurDemo, libelleCreneau } from '@/lib/demoRdv';
 
 /**
  * Page d'accueil du site (/) : page de vente « Studio IA » : l'équipe d'agents IA d'Aissociate.
  * Structure en tunnel (accroche → histoire → mécanisme → équipe → preuve →
  * offre empilée → garantie → pour qui → FAQ → appel à l'action + P.-S.).
- * Le formulaire envoie au CRM comme les autres formulaires du site
- * (contact_requests → prospect via le trigger lead_to_contact).
+ * Le formulaire réserve une démo en visio : le visiteur choisit son créneau,
+ * la fonction `demo-rdv` crée le rendez-vous et le prospect (contact_requests
+ * → lead_to_contact), envoie la confirmation puis les rappels ; il déplace ou
+ * annule depuis /demo/:token. Si les créneaux ne se chargent pas, le
+ * formulaire redevient une simple demande de rappel (contact_requests).
  *
  * ⚠ Les montants viennent de la grille des contrats du Studio
  * (supabase/functions/studio/contrats.ts, la même que la facturation) ; les
@@ -146,6 +151,16 @@ export default function AgentsIA() {
   const faq = useMemo(() => faqAgents(), []);
   const [contratChoisi, setContratChoisi] = useState<ContratId>('plein');
   const [cdi, setCdi] = useState(false);
+  // Démo en visio : créneau choisi, liste rafraîchie après un « créneau pris », repli sans agenda.
+  const [creneau, setCreneau] = useState<string | null>(null);
+  const [creneauxFrais, setCreneauxFrais] = useState<string[] | undefined>();
+  const [sansAgenda, setSansAgenda] = useState(false);
+  const [reserve, setReserve] = useState<{ debut: string; email: string; deja: boolean } | null>(null);
+
+  // Lien « Choisir un autre créneau » des e-mails (/#capture) : la page est chargée à la demande, le navigateur ne défile pas seul.
+  useEffect(() => {
+    if (window.location.hash === '#capture') document.getElementById('capture')?.scrollIntoView();
+  }, []);
 
   const calcul = useMemo(() => {
     const c = CONTRATS.find((x) => x.id === contratChoisi)!;
@@ -163,21 +178,35 @@ export default function AgentsIA() {
     const tel = String(f.get('tel') ?? '').trim();
     const email = String(f.get('email') ?? '').trim().toLowerCase();
     const [premier, ...reste] = nom.split(' ');
+    const contrat = `Contrat envisagé : ${calcul.c.nom} ${cdi ? '(CDI annuel)' : '(CDD mensuel)'}, ${eur(calcul.mensuel)} HT/mois.`;
+    if (!sansAgenda && !creneau) { setErreur('Choisissez un créneau pour votre démo.'); setEtat('erreur'); return; }
     setEtat('envoi'); setErreur('');
+    if (!sansAgenda && creneau) {
+      try {
+        const r = await appelDemo<{ debut: string; deja?: boolean }>('reserver', {
+          nom, societe, email, telephone: tel, debut: creneau, message: contrat, source: window.location.pathname,
+        });
+        setReserve({ debut: r.debut, email, deja: !!r.deja });
+        setEtat('ok');
+      } catch (err) {
+        if (err instanceof ErreurDemo && Array.isArray(err.donnees.creneaux)) { setCreneauxFrais(err.donnees.creneaux as string[]); setCreneau(null); }
+        setErreur(err instanceof Error ? err.message : ''); setEtat('erreur');
+      }
+      return;
+    }
     const { error } = await supabase.from('contact_requests').insert([{
       first_name: reste.length ? premier : null,
       last_name: reste.length ? reste.join(' ') : premier,
       email: email || null, phone: tel, company: societe || null,
       request_type: 'Studio IA (agents IA)',
-      message: `Demande d'appel de 20 min — Studio IA. Entreprise : ${societe}. `
-        + `Contrat envisagé : ${calcul.c.nom} ${cdi ? '(CDI annuel)' : '(CDD mensuel)'}, ${eur(calcul.mensuel)} HT/mois.`,
+      message: `Demande de démo de 20 min — Studio IA (créneau à fixer). Entreprise : ${societe}. ${contrat}`,
       source: window.location.pathname, status: 'new',
     }]);
     if (error) { setErreur(error.message); setEtat('erreur'); return; }
     setEtat('ok');
   };
 
-  const Cta = ({ texte = 'Réserver mon appel de 20 min', clair = false }: { texte?: string; clair?: boolean }) => (
+  const Cta = ({ texte = 'Réserver ma démo en visio', clair = false }: { texte?: string; clair?: boolean }) => (
     <button type="button" onClick={() => allerA('capture')}
       className={`inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition-colors ${clair ? 'bg-white text-neutral-900 hover:bg-neutral-100' : 'bg-orange-500 text-neutral-950 hover:bg-orange-400'}`}>
       {texte} <ArrowRight className="h-4 w-4" />
@@ -614,7 +643,7 @@ export default function AgentsIA() {
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <Essai />
             <button type="button" onClick={() => allerA('capture')} className="inline-flex items-center gap-2 rounded-xl border border-neutral-300 px-6 py-3 text-sm font-semibold text-neutral-900 hover:bg-white">
-              Une autre question ? Réservons 20 minutes
+              Une autre question ? Réservez une démo de 20 minutes
             </button>
           </div>
         </section>
@@ -623,16 +652,18 @@ export default function AgentsIA() {
         <section id="capture" className="bg-neutral-950 py-20 text-white">
           <div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-8 lg:grid-cols-2 lg:items-center">
             <div>
-              <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Vingt minutes pour voir si votre équipe vous attend.</h2>
+              <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Vingt minutes en visio pour voir vos agents au travail.</h2>
               <p className="mt-4 text-neutral-300">
-                Un conseiller Aissociate vous rappelle sous 24 h ouvrées. On regarde votre activité et on choisit les bons agents
-                avec vous. Sans engagement.
+                Choisissez votre créneau : un conseiller Aissociate vous montre les agents sur un cas de votre activité et
+                choisit les bons avec vous. Sans engagement.
               </p>
               <p className="mt-3 text-sm text-neutral-400">
                 Vous préférez discuter ? <button type="button" onClick={() => allerA('sam')} className="underline hover:text-white">Sam peut prendre votre demande</button>.
               </p>
               <ul className="mt-6 space-y-2 text-sm text-neutral-300">
-                <li className="flex items-center gap-2"><CalendarCheck className="h-4 w-4 text-orange-400" /> Appel gratuit de 20 minutes</li>
+                <li className="flex items-center gap-2"><CalendarCheck className="h-4 w-4 text-orange-400" /> Démo gratuite de 20 minutes, en visio, sans installation</li>
+                <li className="flex items-center gap-2"><Clock className="h-4 w-4 text-orange-400" /> Confirmation par e-mail, rappel la veille et une heure avant</li>
+                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-orange-400" /> Un empêchement ? Vous déplacez le rendez-vous en un clic</li>
                 <li className="flex items-center gap-2"><Users className="h-4 w-4 text-orange-400" /> Contrat envisagé : {calcul.c.nom}{calcul.c.prix ? ` · ${eur(calcul.mensuel)} HT / mois` : ''}</li>
                 <li className="flex items-center gap-2"><MessageSquare className="h-4 w-4 text-orange-400" /> Réponse franche, même si ce n'est pas pour vous</li>
               </ul>
@@ -641,8 +672,22 @@ export default function AgentsIA() {
               {etat === 'ok' ? (
                 <div className="py-10 text-center" role="status">
                   <Sparkles className="mx-auto h-10 w-10 text-orange-500" />
-                  <p className="mt-4 text-lg font-semibold">C'est noté !</p>
-                  <p className="mt-1 text-neutral-600">Un conseiller Aissociate vous rappelle sous 24 h ouvrées.</p>
+                  {reserve ? (
+                    <>
+                      <p className="mt-4 text-lg font-semibold">{reserve.deja ? 'Vous avez déjà une démo réservée' : 'Votre démo est réservée !'}</p>
+                      <p className="mt-2 font-medium text-neutral-900 first-letter:uppercase">{libelleCreneau(reserve.debut)}</p>
+                      <p className="text-sm text-neutral-500">heure de La Réunion · 20 minutes · en visio</p>
+                      <p className="mt-4 text-sm text-neutral-600">
+                        {reserve.deja ? 'Nous venons de vous renvoyer' : 'Vous recevez'} à <b>{reserve.email}</b> la confirmation avec le lien de visio,
+                        l'invitation pour votre agenda et le lien pour déplacer ou annuler. Pensez à vérifier vos indésirables.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-4 text-lg font-semibold">C'est noté !</p>
+                      <p className="mt-1 text-neutral-600">Un conseiller Aissociate vous rappelle sous 24 h ouvrées pour fixer la date de votre démo.</p>
+                    </>
+                  )}
                 </div>
               ) : (
                 <form onSubmit={(e) => void envoyer(e)} className="space-y-3">
@@ -658,15 +703,18 @@ export default function AgentsIA() {
                         className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm outline-none focus:border-neutral-900 focus:bg-white" />
                     </label>
                   ))}
+                  {!sansAgenda && (
+                    <ChoixCreneauDemo valeur={creneau} onChange={setCreneau} creneaux={creneauxFrais} onIndisponible={() => setSansAgenda(true)} />
+                  )}
                   {/* Piège à robots : invisible pour un humain. */}
                   <div className="absolute -left-[9999px]" aria-hidden="true">
                     <label htmlFor="ag-site">Site web</label>
                     <input id="ag-site" name="site" tabIndex={-1} autoComplete="off" value={piege} onChange={(e) => setPiege(e.target.value)} />
                   </div>
                   <button type="submit" disabled={etat === 'envoi'} className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 text-sm font-semibold text-neutral-950 hover:bg-orange-400 disabled:opacity-60">
-                    {etat === 'envoi' ? 'Envoi en cours…' : 'Réserver mon appel de 20 min'} <ArrowRight className="h-4 w-4" />
+                    {etat === 'envoi' ? 'Réservation en cours…' : sansAgenda ? 'Demander ma démo de 20 min' : 'Réserver ma démo en visio'} <ArrowRight className="h-4 w-4" />
                   </button>
-                  {etat === 'erreur' && <p className="text-sm text-red-600" role="alert">Une erreur est survenue{erreur ? ` (${erreur})` : ''}. Réessayez, ou appelez-nous au 06 92 24 68 60.</p>}
+                  {etat === 'erreur' && <p className="text-sm text-red-600" role="alert">{erreur || 'Une erreur est survenue.'} Besoin d'aide ? Appelez-nous au 06 92 24 68 60.</p>}
                   <p className="text-center text-xs text-neutral-500">Sans engagement · données hébergées en Union européenne · RGPD</p>
                   <p className="border-t border-neutral-200 pt-3 text-center text-sm text-neutral-600">
                     Vous préférez essayer tout de suite ? <a href={LIEN_ESSAI} className="font-semibold text-orange-600 underline">Ouvrez votre espace en stage gratuit</a> : votre espace est prêt dès la fin du questionnaire.
@@ -677,7 +725,7 @@ export default function AgentsIA() {
           </div>
           <div className="mx-auto mt-14 max-w-3xl px-4 text-neutral-300 sm:px-8">
             <p><b className="text-white">P.-S.</b> Dans un an, vous aurez soit passé encore 300 soirées sur vos mails, vos posts et vos relances, soit une équipe qui les prépare pour vous. Les deux coûtent quelque chose. Une seule vous rend votre temps.</p>
-            <div className="mt-6 flex flex-wrap gap-3"><Essai /><Cta texte="Je réserve mon appel" clair /></div>
+            <div className="mt-6 flex flex-wrap gap-3"><Essai /><Cta texte="Je réserve ma démo" clair /></div>
           </div>
         </section>
       </main>

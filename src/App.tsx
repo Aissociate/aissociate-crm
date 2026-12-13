@@ -72,6 +72,7 @@ import SiteNotFound from '@/site/pages/NotFound';
 const SiteSignature = lazy(() => import('@/site/pages/Signature'));
 const SiteEmargement = lazy(() => import('@/site/pages/Emargement'));
 const SiteEspaceClient = lazy(() => import('@/site/pages/EspaceClient'));
+const SiteDemoRdv = lazy(() => import('@/site/pages/DemoRdv'));
 const SitePositionnement = lazy(() => import('@/site/pages/Positionnement'));
 const SiteEvaluation = lazy(() => import('@/site/pages/Evaluation'));
 
@@ -119,6 +120,7 @@ export default function App() {
       <Route path="/signature/:token" element={<SiteSignature />} />
       <Route path="/emargement/:token" element={<SiteEmargement />} />
       <Route path="/espace/:token" element={<SiteEspaceClient />} />
+      <Route path="/demo/:token" element={<SiteDemoRdv />} />
       <Route path="/positionnement/:token" element={<SitePositionnement />} />
       <Route path="/evaluation/:token" element={<SiteEvaluation />} />
 
