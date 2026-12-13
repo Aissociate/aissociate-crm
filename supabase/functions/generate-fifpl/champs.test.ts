@@ -102,3 +102,13 @@ describe("manquants", () => {
     expect(manquants(c)).toEqual(["une date de fin postérieure à la date de début"]);
   });
 });
+
+describe("attestation FIF PL — cachet", () => {
+  it("apposé par défaut, retiré seulement sur « non », et jamais touché par l'IA", () => {
+    expect(champsVides().cachet).toBe("oui");
+    expect(normaliser({}).cachet).toBe("oui");
+    expect(normaliser({ cachet: "non" }).cachet).toBe("non");
+    expect(normaliser({ cachet: "n'importe quoi" }).cachet).toBe("oui");
+    expect(fusionnerIA(normaliser({ cachet: "non" }), { cachet: "oui" }).champs.cachet).toBe("non");
+  });
+});

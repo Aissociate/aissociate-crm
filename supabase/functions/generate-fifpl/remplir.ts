@@ -7,6 +7,7 @@
 // un formulaire à la mise en page différente, elles sont à relever de nouveau.
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "npm:pdf-lib@1.17.1";
 import type { Champs } from "./champs.ts";
+import { apposerCachet, type ImagesCachet } from "../_shared/cachet.ts";
 
 // Les polices standard PDF sont encodées WinAnsi : on retire ce qui n'y entre pas.
 function clean(s: unknown): string {
@@ -23,7 +24,13 @@ const COL = { a: [127.6, 255.2], b: [269.1, 396.8], c: [410.7, 538.3] } as const
 /** Cases des lignes « Année / Nbre de jours / Nbre d'heures ». */
 const COL_AN = { annee: [150.5, 255.2], jours: [311, 396.8], heures: [455.5, 538.3] } as const;
 
-export async function remplirAttestation(gabarit: Uint8Array, c: Champs): Promise<Uint8Array> {
+/**
+ * `cachet` : images de l'organisme (Paramètres → Organisme). Le formulaire du
+ * FIF PL a deux cadres distincts : le cachet va dans « Cachet obligatoire de
+ * l'organisme de formation », la signature dans le cadre du responsable, sous
+ * son nom. Rien n'est apposé si `c.cachet` vaut « non ».
+ */
+export async function remplirAttestation(gabarit: Uint8Array, c: Champs, cachet: ImagesCachet | null = null): Promise<Uint8Array> {
   const pdf = await PDFDocument.load(gabarit);
   const page = pdf.getPage(0);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -133,6 +140,16 @@ export async function remplirAttestation(gabarit: Uint8Array, c: Champs): Promis
   ecrire(dateFr(c.fait_le), 54, 145.6, 144);
   // Nom du signataire en tête du cadre de signature, la place restant à la signature.
   ecrire(c.signataire_nom, 404, 104.5, 127, { size: 8.5 });
+
+  // ── Cachet et signature de l'organisme, chacun dans son cadre ──
+  if (c.cachet !== "non" && cachet) {
+    if (cachet.cachet?.length) {
+      await apposerCachet(pdf, page, { cachet: cachet.cachet, signature: null }, { x: 228, y: 83, largeur: 132, hauteur: 72 });
+    }
+    if (cachet.signature?.length) {
+      await apposerCachet(pdf, page, { cachet: null, signature: cachet.signature }, { x: 404, y: 74, largeur: 128, hauteur: 26, haut: true });
+    }
+  }
 
   return await pdf.save();
 }
