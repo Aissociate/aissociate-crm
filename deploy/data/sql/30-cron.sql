@@ -49,5 +49,7 @@ select cron.schedule('studio-controle',     '0 2 * * *',    $c$select public.cro
 select cron.schedule('studio-taches',       '1 * * * *',    $c$select public.cron_appeler_studio('taches_cron', 30000)$c$);
 -- Ajoutée le 21/11/2026 : propositions d'amélioration tirées des conversations du Studio.
 select cron.schedule('studio-ameliorations', '0 3 * * *', $c$select public.cron_appeler_studio('ameliorations_cron', 10000)$c$);
+-- Ajoutée le 14/12/2026 : rappels des démos en visio réservées sur le site (veille et une heure avant).
+select cron.schedule('demo-rappels', '*/10 * * * *', $c$select public.cron_appeler_fonction('demo-rdv', '{"action":"rappels"}', 60000)$c$);
 
 select jobname, schedule, active from cron.job order by jobname;

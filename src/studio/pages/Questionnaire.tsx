@@ -8,6 +8,8 @@ import { appel } from '../api';
 import { Bouton, cx } from '../composants';
 import { AGENTS_CATALOGUE, SECTIONS, type Question, type Reponses } from '../../../supabase/functions/studio/questionnaire';
 import { Logo } from '@/components/Logo';
+import ChoixCreneauDemo from '@/site/components/ChoixCreneauDemo';
+import { appelDemo, libelleCreneau } from '@/lib/demoRdv';
 
 const BROUILLON = 'studio.questionnaire';
 const champ = 'w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm outline-none focus:border-neutral-900 focus:bg-white';
@@ -82,6 +84,11 @@ export default function Questionnaire() {
   const [erreur, setErreur] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [fini, setFini] = useState<'' | 'essai' | 'essai_sans_mail' | 'deja_client' | 'demande'>('');
+  // Démo en visio facultative, proposée dès la première étape (fonction demo-rdv).
+  const [veutDemo, setVeutDemo] = useState(false);
+  const [creneau, setCreneau] = useState<string | null>(null);
+  const [demoIndisponible, setDemoIndisponible] = useState(false);
+  const [demo, setDemo] = useState<{ debut: string } | 'echec' | null>(null);
 
   useEffect(() => { document.title = 'Démarrer avec le Studio IA — Aissociate'; }, []);
   useEffect(() => {
@@ -95,6 +102,7 @@ export default function Questionnaire() {
     if (etape === 0) {
       if (!contact.contact_nom.trim()) return 'Indiquez votre nom.';
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) return 'Indiquez une adresse e-mail valide.';
+      if (veutDemo && !demoIndisponible && !creneau) return 'Choisissez un créneau pour votre démo, ou décochez la case.';
     }
     const q = section.questions.find((x) => {
       const v = reponses[x.id];
@@ -115,6 +123,17 @@ export default function Questionnaire() {
         ...contact, reponses, accord, site_web_entreprise: piege, depuis: params.get('depuis') ?? document.referrer.slice(0, 60),
       });
       try { localStorage.removeItem(BROUILLON); } catch { /* */ }
+      // L'espace est ouvert : la démo se réserve ensuite, rattachée à la fiche qui vient d'être créée.
+      // Un créneau pris entre-temps ne doit pas faire échouer l'inscription.
+      if (creneau && !piege) {
+        try {
+          const d = await appelDemo<{ debut: string }>('reserver', {
+            nom: contact.contact_nom, email: contact.email, telephone: contact.telephone,
+            societe: String(reponses.A1 ?? ''), debut: creneau, source: '/studio/demarrer',
+          });
+          setDemo({ debut: d.debut });
+        } catch { setDemo('echec'); }
+      }
       setFini(r.essai ? (r.identifiants_envoyes ? 'essai' : 'essai_sans_mail') : r.deja_client ? 'deja_client' : 'demande');
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Envoi impossible');
@@ -133,6 +152,17 @@ export default function Questionnaire() {
             {fini === 'deja_client' && <>Cette adresse e-mail a déjà un accès au Studio : connectez-vous avec vos identifiants habituels (ou « Mot de passe oublié ? » sur la page de connexion).</>}
             {fini === 'demande' && <>Nous étudions vos réponses et revenons vers vous sous 48 h ouvrées avec votre plan de démarrage. Vos identifiants d'accès au Studio vous seront transmis dès que votre espace sera prêt.</>}
           </p>
+          {demo && demo !== 'echec' && (
+            <p className="mt-4 border-l-4 border-orange-500 bg-orange-50 px-4 py-3 text-left text-sm text-neutral-800">
+              <b>Votre démo en visio est réservée :</b> {libelleCreneau(demo.debut)} (heure de La Réunion).
+              La confirmation, le lien de visio et le lien pour déplacer le rendez-vous arrivent par e-mail.
+            </p>
+          )}
+          {demo === 'echec' && (
+            <p className="mt-4 border-l-4 border-neutral-300 bg-neutral-50 px-4 py-3 text-left text-sm text-neutral-700">
+              Le créneau de démo choisi n'était plus libre. <a href="/#capture" className="font-semibold text-orange-600 underline">Choisissez-en un autre</a> en une minute.
+            </p>
+          )}
           {fini === 'essai' || fini === 'deja_client'
             ? <Link to="/studio/connexion" className="mt-6 inline-block rounded-xl bg-neutral-900 px-4 py-2 text-sm font-medium text-white">Se connecter</Link>
             : <Link to="/" className="mt-6 inline-block text-sm text-neutral-500 underline">Retour à la présentation</Link>}
@@ -172,6 +202,20 @@ export default function Questionnaire() {
                     onChange={(e) => setContact({ ...contact, [k]: e.target.value })} />
                 </label>
               ))}
+            </div>
+          )}
+          {etape === 0 && !demoIndisponible && (
+            <div className="rounded-xl bg-neutral-50 p-4">
+              <label className="flex items-start gap-3 text-sm text-neutral-800">
+                <input type="checkbox" checked={veutDemo} className="mt-0.5 h-4 w-4"
+                  onChange={(e) => { setVeutDemo(e.target.checked); if (!e.target.checked) setCreneau(null); }} />
+                <span><b>Je réserve aussi une démo en visio de 20 minutes</b> avec un conseiller (facultatif, gratuit) : il me montre mes agents sur un cas de mon activité.</span>
+              </label>
+              {veutDemo && (
+                <div className="mt-4">
+                  <ChoixCreneauDemo valeur={creneau} onChange={setCreneau} onIndisponible={() => setDemoIndisponible(true)} />
+                </div>
+              )}
             </div>
           )}
           {section.questions.map((q) => (
