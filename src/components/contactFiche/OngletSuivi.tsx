@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import ConversationsContact from '@/components/ConversationsContact';
+import { VisioContact } from './VisioContact';
 import {
   Pencil, CircleCheck as CheckCircle2, NotebookPen, Save, Target, Plus, Trash2, ChevronDown,
 } from 'lucide-react';
@@ -18,6 +20,8 @@ export function OngletSuivi({ c, journal, edition }: { c: Contact; journal: Jour
   } = journal;
   const { form, editField, blurSave, savedField } = edition;
   const enregistre = (champ: string) => savedField === champ && <MarqueEnregistre />;
+  // Une visio enregistrée vient de se terminer : la liste des enregistrements se recharge.
+  const [versionVisios, setVersionVisios] = useState(0);
 
   const aujourdhui = ymd(new Date());
   const quand = (a: ContactAction) => `${jourCourt(a.date_action)} ${formatDate(a.date_action)}${shortHeure(a.heure_action) ? ` · ${shortHeure(a.heure_action)}` : ''}`;
@@ -141,8 +145,11 @@ export function OngletSuivi({ c, journal, edition }: { c: Contact; journal: Jour
         <p className="mt-1 text-xs text-muted">Tout s'enregistre seul pendant la saisie et à la fermeture de la fiche.</p>
       </section>
 
-      {/* Conversations enregistrées depuis la Capture mobile (masqué s'il n'y en a pas) */}
-      <ConversationsContact contactId={c.id} />
+      {/* Visio avec le contact : salle Jitsi et enregistrement facultatif */}
+      <VisioContact key={c.id} c={c} onEnregistree={() => setVersionVisios((v) => v + 1)} />
+
+      {/* Conversations et visios enregistrées (masqué s'il n'y en a pas) */}
+      <ConversationsContact contactId={c.id} version={versionVisios} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import { EnregistreurSegmente, micSupporte, versWav16k, type SegmentAudio } from '@/lib/audioRecorder';
+import { EnregistreurSegmente, ErreurCapture, micSupporte, visioSupportee, versWav16k, type SegmentAudio, type SourceAudio } from '@/lib/audioRecorder';
 import type { ConversationSegment } from '@/lib/database.types';
 
 /**
@@ -12,7 +12,12 @@ import type { ConversationSegment } from '@/lib/database.types';
  */
 
 export type EtatSegment = ConversationSegment & { statut: 'envoi' | 'ok' | 'erreur' };
-export type OuvertureConversation = { contactId: string | null; telephone: string; titre: string };
+export type OuvertureConversation = {
+  contactId: string | null; telephone: string; titre: string;
+  /** Visio d'une session de formation : le compte-rendu ira sur la fiche de chaque participant. */
+  sessionId?: string | null;
+  lienVisio?: string | null;
+};
 
 /** Au-delà, l'endpoint de transcription refuse le fichier (limite Whisper : 25 Mo). */
 export const IMPORT_TAILLE_MAX = 24 * 1024 * 1024;
@@ -47,6 +52,8 @@ export function useCaptureConversation() {
   const [enregistre, setEnregistre] = useState(false);
   const [segments, setSegments] = useState<EtatSegment[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
+  /** Visio : le partage de l'onglet a été coupé depuis le navigateur — à l'appelant de terminer. */
+  const [interrompu, setInterrompu] = useState(false);
 
   const enregistreur = useRef<EnregistreurSegmente | null>(null);
   const conversationId = useRef<string | null>(null);
@@ -55,10 +62,12 @@ export function useCaptureConversation() {
   const arretRef = useRef(false);       // le micro a rendu son dernier segment
   const secondesRef = useRef(0);
 
-  const ouvrir = useCallback(async (o: OuvertureConversation, source: 'micro' | 'import'): Promise<string | null> => {
+  const ouvrir = useCallback(async (o: OuvertureConversation, source: 'micro' | 'import' | 'visio'): Promise<string | null> => {
     const { data: conv, error } = await supabase.from('conversations').insert({
       contact_id: o.contactId, telephone: o.telephone || 'inconnu', titre: o.titre,
       auteur_id: session?.user.id ?? null, source, statut: 'en_cours',
+      ...(o.sessionId ? { session_id: o.sessionId } : {}),
+      ...(o.lienVisio ? { lien_visio: o.lienVisio } : {}),
     }).select('id').maybeSingle();
     if (error || !conv) { setErreur(`Impossible d'ouvrir la conversation : ${error?.message ?? 'inconnu'}`); return null; }
     conversationId.current = conv.id;
@@ -102,14 +111,18 @@ export function useCaptureConversation() {
   }, []);
 
   // ── Micro ───────────────────────────────────────────────────────────────────
-  /** Ouvre la conversation et démarre le micro ; renvoie son id, ou null. */
-  const demarrer = useCallback(async (o: OuvertureConversation): Promise<string | null> => {
+  /** Ouvre la conversation et démarre le micro (ou la visio : onglet + micro) ; renvoie son id, ou null. */
+  const demarrer = useCallback(async (o: OuvertureConversation, source: SourceAudio = 'micro'): Promise<string | null> => {
     setErreur(null);
+    setInterrompu(false);
     if (!micSupporte()) { setErreur("Ce navigateur ne sait pas enregistrer le micro. Utilisez Chrome ou Edge."); return null; }
-    const id = await ouvrir(o, 'micro');
+    if (source === 'visio' && !visioSupportee()) { setErreur("Ce navigateur ne sait pas enregistrer le son d'un onglet. Utilisez Chrome ou Edge sur ordinateur."); return null; }
+    const id = await ouvrir(o, source);
     if (!id) return null;
 
     const rec = new EnregistreurSegmente({
+      source,
+      onInterrompu: () => setInterrompu(true),
       // Chaque morceau part en WAV : la transcription (Gemini) refuse le webm.
       // Le compteur d'envois est pris tout de suite, pour que `terminer`
       // attende aussi les conversions en cours.
@@ -126,8 +139,8 @@ export function useCaptureConversation() {
     });
     try {
       await rec.demarrer();
-    } catch {
-      setErreur("Micro refusé. Autorisez l'accès au microphone dans les réglages du navigateur, puis réessayez.");
+    } catch (e) {
+      setErreur(e instanceof ErreurCapture ? e.message : "Micro refusé. Autorisez l'accès au microphone dans les réglages du navigateur, puis réessayez.");
       await supabase.from('conversations').delete().eq('id', id);
       conversationId.current = null;
       return null;
@@ -187,14 +200,14 @@ export function useCaptureConversation() {
   const reinitialiser = useCallback(() => {
     conversationId.current = null;
     segmentsRef.current = [];
-    setSegments([]); setSecondes(0); setErreur(null); setEnPause(false);
+    setSegments([]); setSecondes(0); setErreur(null); setEnPause(false); setInterrompu(false);
   }, []);
 
   // Quitter la page pendant l'enregistrement libère le micro.
   useEffect(() => () => { enregistreur.current?.arreter(); }, []);
 
   return {
-    secondes, niveau, enPause, enregistre, segments, erreur, setErreur,
+    secondes, niveau, enPause, enregistre, segments, erreur, setErreur, interrompu,
     demarrer, basculerPause, terminer, importer, reinitialiser,
   };
 }

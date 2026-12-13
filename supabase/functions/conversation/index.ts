@@ -14,6 +14,11 @@
 //      qualification, devis…) sont PROPOSÉES par l'assistant IA (outil
 //      `lire_conversation_enregistree` de l'agent) et attendent validation.
 //
+// Visios (source « visio ») : même circuit. Rattachée à un contact, c'est un
+// rendez-vous ou une démonstration ; rattachée à une session, c'est une séance
+// de formation — le compte-rendu suit alors un autre plan et il est déposé sur
+// la fiche de CHAQUE participant de la session.
+//
 //   action 'traiter' → { conversation_id }
 //   action 'relancer' → même chose, en repartant d'une conversation en erreur
 //
@@ -30,7 +35,7 @@ import { enTetesCors, reponseJson } from "../_shared/http.ts";
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
 
-const PROMPT_ANALYSE = `Tu es l'assistant d'un organisme de formation. On te donne la transcription d'un entretien téléphonique ou en présentiel entre un conseiller et un prospect ou un stagiaire.
+const PROMPT_ANALYSE = `Tu es l'assistant d'un organisme de formation. On te donne la transcription d'un entretien (téléphone, présentiel, ou visio de rendez-vous ou de démonstration) entre un conseiller et un prospect ou un stagiaire.
 
 Rédige un compte-rendu factuel, en français, à partir de la SEULE transcription. N'invente rien : si une information n'a pas été dite, laisse le champ vide.
 
@@ -48,6 +53,24 @@ Réponds UNIQUEMENT par un objet JSON valide, sans texte autour, avec ces clés 
 }
 
 "delai_jours" : 0 si la relance est à faire au prochain créneau ouvrable, sinon le nombre de jours convenu.`;
+
+// Séance de formation en visio : mêmes clés JSON (le reste du CRM les lit), autre contenu.
+const PROMPT_SEANCE = `Tu es l'assistant d'un organisme de formation. On te donne la transcription d'une séance de formation à distance (visio) entre un formateur et des stagiaires.
+
+Rédige un compte-rendu factuel de la séance, en français, à partir de la SEULE transcription. N'invente rien : si une information n'a pas été dite, laisse le champ vide. Ne porte aucun jugement sur les personnes.
+
+Réponds UNIQUEMENT par un objet JSON valide, sans texte autour, avec ces clés :
+{
+  "resume": "5 à 10 lignes : thèmes traités, déroulé de la séance, exercices réalisés",
+  "points_cles": ["3 à 8 puces courtes : notions abordées, cas pratiques, outils utilisés"],
+  "besoin_resume": "attentes ou besoins exprimés par les stagiaires, une phrase (vide si aucun)",
+  "formation_envisagee": "autre formation ou approfondissement demandé (vide si non abordé)",
+  "financement_envisage": "",
+  "interet": "",
+  "objections": ["questions restées sans réponse, difficultés rencontrées par les stagiaires"],
+  "engagements": ["ce que le formateur ou l'organisme s'est engagé à faire ou à envoyer"],
+  "prochaine_action": { "description": "suite concrète à donner (support à envoyer, point à reprendre…), vide si aucune", "delai_jours": 0 }
+}`;
 
 /** Date et heure à La Réunion (le serveur est en UTC). */
 function nowParts(): { date: string; heure: string } {
@@ -158,10 +181,18 @@ Deno.serve(async (req: Request) => {
           : Promise.resolve({ data: null }),
         sb.from("formations").select("intitule").eq("actif", true).limit(60),
       ]);
+      // Visio de session : ses participants (noms pour l'orthographe, fiches pour le compte-rendu).
+      const { data: participants } = conv.session_id
+        ? await sb.from("session_participants").select("contact_id, nom, prenom, statut").eq("session_id", conv.session_id)
+        : { data: null };
+      const inscrits = (participants ?? []).filter((p) => p.statut !== "annule");
       const vocabulaire = [
         contact ? `${contact.prenom ?? ""} ${contact.nom ?? ""}`.trim() : "", str(conv.titre),
+        ...inscrits.map((p) => `${p.prenom ?? ""} ${p.nom ?? ""}`.trim()),
         ...(formations ?? []).map((f) => str(f.intitule)),
       ];
+      const seance = Boolean(conv.session_id);
+      const visio = conv.source === "visio";
       const morceaux: string[] = [];
       const echecs: number[] = [];
 
@@ -201,8 +232,9 @@ Deno.serve(async (req: Request) => {
           model: modelChat,
           temperature: 0.2,
           messages: [
-            { role: "system", content: PROMPT_ANALYSE },
-            { role: "user", content: `Date de l'entretien : ${conv.demarree_at}\n\n=== TRANSCRIPTION ===\n${transcription.slice(0, 60000)}` },
+            { role: "system", content: seance ? PROMPT_SEANCE : PROMPT_ANALYSE },
+            // Une journée de formation dépasse de loin un entretien : on laisse passer davantage de texte.
+            { role: "user", content: `${seance ? `Séance : ${str(conv.titre)}\nDate` : "Date de l'entretien"} : ${conv.demarree_at}\n\n=== TRANSCRIPTION ===\n${transcription.slice(0, seance ? 240000 : 60000)}` },
           ],
         }),
       });
@@ -231,9 +263,14 @@ Deno.serve(async (req: Request) => {
         },
       };
 
-      // 6) Compte-rendu sur la fiche — uniquement si la conversation est rattachée à un contact.
+      // 6) Compte-rendu sur la fiche — celle du contact, et pour une visio de
+      //    session celle de chaque participant relié à un contact.
       let actionId: string | null = null;
-      if (conv.contact_id) {
+      const fiches = [...new Set([conv.contact_id, ...inscrits.map((p) => p.contact_id)].filter(Boolean) as string[])];
+      const minutes = conv.duree_secondes ? ` (${Math.round(conv.duree_secondes / 60)} min)` : "";
+      const intitule = seance ? `Séance de formation en visio « ${str(conv.titre)} »${minutes}`
+        : visio ? `Visio enregistrée${minutes}` : `Conversation enregistrée${minutes}`;
+      if (fiches.length) {
         const { date, heure } = nowParts();
         const corps = [
           analyse.resume,
@@ -241,16 +278,16 @@ Deno.serve(async (req: Request) => {
           analyse.engagements.length ? `À faire : ${analyse.engagements.join(" ; ")}` : "",
         ].filter(Boolean).join("\n\n");
 
-        const { data: act } = await sb.from("contact_actions").insert({
-          contact_id: conv.contact_id,
+        const { data: actes } = await sb.from("contact_actions").insert(fiches.map((contactId) => ({
+          contact_id: contactId,
           date_action: date,
           heure_action: heure,
-          type: "appel",
-          description: `Conversation enregistrée${conv.duree_secondes ? ` (${Math.round(conv.duree_secondes / 60)} min)` : ""} — compte-rendu IA\n\n${corps}`.slice(0, 6000),
+          type: visio ? "rdv" : "appel",
+          description: `${intitule} — compte-rendu IA\n\n${corps}`.slice(0, 6000),
           faite: true,
           auteur_id: conv.auteur_id,
-        }).select("id").maybeSingle();
-        actionId = act?.id ?? null;
+        }))).select("id, contact_id");
+        actionId = (actes ?? []).find((a) => a.contact_id === (conv.contact_id ?? fiches[0]))?.id ?? actes?.[0]?.id ?? null;
       }
 
       await sb.from("conversations").update({
