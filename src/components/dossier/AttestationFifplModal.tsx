@@ -115,7 +115,9 @@ export default function AttestationFifplModal({
     setBusy('genere'); setErreur(null);
     try {
       await invoquer({ action: 'generer', champs });
-      onDone('Attestation FIF PL produite sur le formulaire officiel. Elle reste à signer et à tamponner avant envoi.');
+      onDone(champs.cachet === 'non'
+        ? 'Attestation FIF PL produite sur le formulaire officiel. Elle reste à signer et à tamponner avant envoi.'
+        : 'Attestation FIF PL produite sur le formulaire officiel, avec le cachet et la signature de l\'organisme (s\'ils sont réglés dans Paramètres → Organisme).');
       onClose();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : String(e));
@@ -269,10 +271,21 @@ export default function AttestationFifplModal({
             {champ('montant_ttc', 'Montant total TTC (€)', { large: 3, decimal: true, placeholder: 'ex. 1 302,00' })}
           </Bloc>
 
-          <Bloc titre="Signature" aide="Le cachet et la signature manuscrite s'apposent sur le PDF produit.">
+          <Bloc titre="Signature">
             {champ('fait_a', 'Fait à')}
             {champ('fait_le', 'Le', { type: 'date' })}
             {champ('signataire_nom', 'Nom et prénom du signataire')}
+            <label className="flex items-start gap-2 text-sm text-fg sm:col-span-6">
+              <input type="checkbox" className="mt-0.5" checked={champs.cachet !== 'non'} disabled={occupe}
+                onChange={(e) => changer('cachet', e.target.checked ? 'oui' : 'non')} />
+              <span>
+                Apposer le cachet et la signature de l'organisme
+                <span className="block text-xs text-muted">
+                  Le cachet va dans le cadre « Cachet obligatoire », la signature sous le nom du signataire. Images réglées
+                  dans Paramètres → Organisme ; sans image, les cadres restent vides pour une signature à la main.
+                </span>
+              </span>
+            </label>
           </Bloc>
         </div>
       )}

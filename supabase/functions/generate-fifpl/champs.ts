@@ -14,6 +14,8 @@ export const CLES = [
   "p2_heures", "p2_etapes", "p2_date_evaluation",
   "p2_annee1", "p2_jours1", "p2_heures1", "p2_annee2", "p2_jours2", "p2_heures2",
   "montant_ht", "montant_ttc", "fait_a", "fait_le", "signataire_nom",
+  // « oui » : le cachet et la signature de l'organisme sont apposés sur le document
+  "cachet",
 ] as const;
 export type Cle = typeof CLES[number];
 export type Champs = Record<Cle, string>;
@@ -30,11 +32,12 @@ export const CLES_DATE: Cle[] = ["date_debut", "date_fin", "p2_date_evaluation",
  * l'organisme, du signataire et du stagiaire vient toujours de la base.
  */
 export const CLES_IA: Cle[] = CLES.filter((c) =>
-  !["signataire", "fonction", "organisme", "nda", "stagiaire", "fait_a", "fait_le", "signataire_nom"].includes(c));
+  !["signataire", "fonction", "organisme", "nda", "stagiaire", "fait_a", "fait_le", "signataire_nom", "cachet"].includes(c));
 
 export function champsVides(): Champs {
   const c = Object.fromEntries(CLES.map((k) => [k, ""])) as Champs;
   c.modalite = "presentiel";
+  c.cachet = "oui";
   return c;
 }
 
@@ -67,6 +70,7 @@ export function normaliser(brut: unknown): Champs {
   for (const k of CLES) {
     const v = texteChamp(src[k], k === "intitule" ? 300 : 120);
     if (k === "modalite") c.modalite = (MODALITES as readonly string[]).includes(v) ? v : "presentiel";
+    else if (k === "cachet") c.cachet = v === "non" ? "non" : "oui";
     else if (CLES_DATE.includes(k)) c[k] = estDateIso(v) ? v : "";
     else c[k] = v;
   }

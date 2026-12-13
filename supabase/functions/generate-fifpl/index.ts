@@ -21,6 +21,7 @@ import {
   extraireJson, fusionnerIA, manquants, CLES_IA, type Champs, type Creneau,
 } from "./champs.ts";
 import { remplirAttestation } from "./remplir.ts";
+import { chargerCachet } from "../_shared/cachet.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -334,7 +335,7 @@ Deno.serve(async (req: Request) => {
     if (manque.length) return json({ error: `Il manque : ${manque.join(", ")}.` }, 400);
 
     const gabarit = await Deno.readFile(new URL("./attestation_unique.pdf", import.meta.url));
-    const pdfBytes = await remplirAttestation(gabarit, champs);
+    const pdfBytes = await remplirAttestation(gabarit, champs, await chargerCachet(sb, x.org));
 
     const chemin = `fifpl-attestation-${crypto.randomUUID()}.pdf`;
     const { error: upErr } = await sb.storage.from("plans")
