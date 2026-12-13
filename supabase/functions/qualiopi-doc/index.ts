@@ -3,8 +3,9 @@
 // l'organisme. Rendu 100% serveur (pdf-lib), upload bucket privé « qualiopi »,
 // mise à jour de qualiopi_dossier_docs (statut = généré + fichier_url).
 //
-// Logo & signature : si `parametres.organisme` contient `logo_url` et/ou
-// `signature_url` (image PNG/JPG accessible en HTTP), elles sont incrustées.
+// Logo, cachet & signature : si `parametres.organisme` contient `logo_url`,
+// `signature_url` (cachet) et/ou `signature_manuscrite_url` (signature posée
+// par-dessus le cachet), images PNG/JPG accessibles en HTTP, elles sont incrustées.
 // Sinon on retombe proprement sur l'en-tête texte + la zone de signature vide.
 //
 // Convocation, livret d'accueil, attestation de fin et certificat de réalisation
@@ -17,6 +18,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFImage } from "npm:pdf-lib@1.17
 import { joursSession, modeleDocument } from "./modeles.ts";
 import { rendreModele } from "./rendu.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { apposerCachet, aUnCachet, chargerCachet, type ImagesCachet } from "../_shared/cachet.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -218,7 +220,7 @@ async function embedImage(pdf: PDFDocument, url: string | undefined): Promise<PD
 }
 
 /** Gabarit historique (types sans modèle dans modeles.ts). */
-async function rendreHistorique(pdf: PDFDocument, title: string, blocks: string[], org: Record<string, string>, signature: PDFImage | null, logo: PDFImage | null) {
+async function rendreHistorique(pdf: PDFDocument, title: string, blocks: string[], org: Record<string, string>, signature: ImagesCachet | null, logo: PDFImage | null) {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const fontB = await pdf.embedFont(StandardFonts.HelveticaBold);
   const brand = rgb(0.917, 0.416, 0.118);
@@ -270,10 +272,9 @@ async function rendreHistorique(pdf: PDFDocument, title: string, blocks: string[
   }
 
   // Signature de l'organisme (documents signés).
-  if (signature) {
-    const w = 150; const h = (signature.height / signature.width) * w;
-    newPageIfNeeded(h + 10);
-    page.drawImage(signature, { x: margin, y: y - h, width: w, height: h });
+  if (aUnCachet(signature)) {
+    newPageIfNeeded(90);
+    const h = await apposerCachet(pdf, page, signature, { x: margin, y: y - 80, largeur: 170, hauteur: 80, haut: true });
     y -= h + 6;
   }
 
@@ -351,19 +352,14 @@ Deno.serve(async (req: Request) => {
     });
 
     if (modele) {
-      // Signature : celle des paramètres, sinon le « cachet + signature » de la base documentaire.
-      let signatureUrl: string | undefined = org.signature_url;
-      if (modele.signature && !signatureUrl) {
-        const { data: cachet } = await sb.from("documents").select("fichier_url")
-          .ilike("titre", "%cachet%signature%").eq("statut", "actif").limit(1).maybeSingle();
-        signatureUrl = (cachet?.fichier_url as string | undefined) ?? undefined;
-      }
-      await rendreModele(pdf, modele, org, modele.signature ? await embedImage(pdf, signatureUrl) : null, logo);
+      // Cachet des paramètres (à défaut, le « cachet + signature » de la base
+      // documentaire) et signature de l'organisme posée par-dessus.
+      await rendreModele(pdf, modele, org, modele.signature ? await chargerCachet(sb, org) : null, logo);
     } else {
       const { title, blocks } = buildContent(doc.type_doc, {
         org, session: sessionRow ?? {}, formation, participant, libelle: doc.libelle,
       });
-      await rendreHistorique(pdf, title, blocks, org, SIGNED.has(doc.type_doc) ? await embedImage(pdf, org.signature_url) : null, logo);
+      await rendreHistorique(pdf, title, blocks, org, SIGNED.has(doc.type_doc) ? await chargerCachet(sb, org) : null, logo);
     }
 
     const bytes = await pdf.save();

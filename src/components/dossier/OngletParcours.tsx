@@ -17,6 +17,7 @@ import AddToDossierButton from '@/components/AddToDossierButton';
 import ComposeMessageModal, { type ComposeInitial } from '@/components/ComposeMessageModal';
 import ConventionPositionnementModal, { type StagiaireDossier } from '@/components/ConventionPositionnementModal';
 import AttestationFifplModal from '@/components/dossier/AttestationFifplModal';
+import AttestationAgeficeModal from '@/components/dossier/AttestationAgeficeModal';
 import { formatDate, formatMoney, fullName, cn } from '@/lib/utils';
 import { copyToBucket, type Bucket } from '@/lib/storage';
 import OngletCalendrier from '@/components/dossier/OngletCalendrier';
@@ -150,6 +151,7 @@ export default function OngletParcours({
   const [info, setInfo] = useState<string | null>(null);
   const [conventionOpen, setConventionOpen] = useState(false);
   const [fifplOpen, setFifplOpen] = useState(false);
+  const [attestationAgeficeOpen, setAttestationAgeficeOpen] = useState(false);
   const [planAgefice, setPlanAgefice] = useState('');
   // `table` : le lien envoyé (positionnement ou évaluation) passe à « envoyé » au retour.
   const [mail, setMail] = useState<{ initial: ComposeInitial; lienId: string; table: 'positionnement_liens' | 'evaluation_liens' } | null>(null);
@@ -547,7 +549,7 @@ export default function OngletParcours({
     if (set.has(n)) set.delete(n); else set.add(n);
     return set;
   });
-  const boutonAgefice = (kind: 'demande' | 'emargement' | 'attestation') => {
+  const boutonAgefice = (kind: 'demande' | 'emargement') => {
     const a = AGEFICE.find((x) => x.kind === kind)!;
     return (
       <div>
@@ -571,6 +573,27 @@ export default function OngletParcours({
       </div>
     );
   };
+
+  const blocAttestationAgefice = (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-medium text-fg">
+          <FolderCheck className="h-4 w-4 text-muted" /> Attestation d'assiduité et de règlement (AGEFICE)
+        </p>
+        <Button variant={estFifpl ? 'secondary' : 'primary'} onClick={() => setAttestationAgeficeOpen(true)} disabled={!!busy || plans.length === 0}
+          title={plans.length === 0 ? "Créez d'abord le plan individuel (étape Montage)" : "Modèle officiel de l'AGEFICE, pré-rempli depuis les sessions du dossier"}>
+          <FileCheck2 className="h-4 w-4" /> Préparer l'attestation
+        </Button>
+      </div>
+      <p className="mb-2 text-xs text-muted">
+        Modèle officiel de l'AGEFICE (2025/2026), pré-rempli depuis les sessions du dossier, l'émargement du stagiaire et la
+        facture. L'IA peut proposer les champs ; chacun reste modifiable avant la production du PDF.
+      </p>
+      {pdfsDe('attestation').length > 0
+        ? <ul className="space-y-1.5">{pdfsDe('attestation').map(ligneDoc)}</ul>
+        : <p className="text-xs text-muted">Pas encore produite.</p>}
+    </div>
+  );
 
   const blocFifpl = (
     <div>
@@ -916,7 +939,7 @@ export default function OngletParcours({
       <Etape n={4} titre="Clôture" etat={etats[3]} ouvert={estOuverte(4)} onToggle={() => basculer(4)}
         resume={`${evaluations.length} évaluation(s) reçue(s) · attestation ${pieceDeposee("Attestation d'assiduité") ? 'déposée' : 'à produire'}`}>
         {estFifpl && blocFifpl}
-        {boutonAgefice('attestation')}
+        {blocAttestationAgefice}
         {!estFifpl && blocFifpl}
         <div>
           {/* Évaluations à chaud / à froid */}
@@ -985,6 +1008,12 @@ export default function OngletParcours({
 
       <AttestationFifplModal
         open={fifplOpen} onClose={() => setFifplOpen(false)}
+        dossierId={dossier.id} planId={planAgefice || null} userId={userId}
+        onDone={(message) => { setInfo(message); void charger(); }}
+      />
+
+      <AttestationAgeficeModal
+        open={attestationAgeficeOpen} onClose={() => setAttestationAgeficeOpen(false)}
         dossierId={dossier.id} planId={planAgefice || null} userId={userId}
         onDone={(message) => { setInfo(message); void charger(); }}
       />

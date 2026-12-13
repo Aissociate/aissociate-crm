@@ -10,6 +10,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "npm:pdf-lib@1.17.1";
 import { partiesLocales } from "../_shared/heure_locale.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { apposerCachet, aUnCachet, chargerCachet } from "../_shared/cachet.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -103,14 +104,8 @@ Deno.serve(async (req: Request) => {
     const logo = await embedImage(pdf, org.logo_url);
     // Cachet : celui des paramètres de l'organisme, à défaut celui déposé dans
     // la base documentaire (document intitulé « cachet + signature … »).
-    let cachetUrl: string | undefined = org.signature_url;
-    if (!cachetUrl) {
-      const { data: doc } = await sb.from("documents").select("fichier_url")
-        .ilike("titre", "%cachet%signature%").eq("statut", "actif")
-        .order("updated_at", { ascending: false }).limit(1).maybeSingle();
-      cachetUrl = (doc?.fichier_url as string | undefined) ?? undefined;
-    }
-    const signature = await embedImage(pdf, cachetUrl);
+    // La signature de l'organisme, si elle est réglée, se pose par-dessus.
+    const cachet = await chargerCachet(sb, org);
 
     const W = 595, H = 842, margin = 56, width = W - margin * 2;
 
@@ -201,10 +196,10 @@ Deno.serve(async (req: Request) => {
       y -= 6;
       text(`Fait à ${lieuSig}, le ${fmtJour(aujourdhui)}.`);
       // Le libellé et le cachet restent ensemble sur la même page.
-      const sigW = 170; const sigH = signature ? (signature.height / signature.width) * sigW : 0;
+      const sigH = aUnCachet(cachet) ? 85 : 0;
       if (y - 16 - sigH < margin + 20) { page = pdf.addPage([W, H]); y = H - margin; }
       text("Signature et cachet de l'organisme :");
-      if (signature) page.drawImage(signature, { x: margin, y: y - sigH, width: sigW, height: sigH });
+      if (aUnCachet(cachet)) await apposerCachet(pdf, page, cachet, { x: margin, y: y - sigH, largeur: 170, hauteur: sigH, haut: true });
 
       const foot = clean(`${orgNom} — ${org.email ?? ""} — SIRET ${org.siret ?? ""} — NDA ${org.nda ?? ""}`);
       page.drawText(foot.slice(0, 120), { x: margin, y: margin - 20, size: 7.5, font, color: rgb(0.5, 0.5, 0.55) });

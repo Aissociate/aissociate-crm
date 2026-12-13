@@ -6,6 +6,7 @@
 // que le CRM connaît est renseigné ; ce qu'il ne connaît pas reste en
 // pointillés, à compléter à la main, plutôt que d'imprimer une valeur fausse.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "npm:pdf-lib@1.17.1";
+import { apposerCachet, aUnCachet, type ImagesCachet } from "../_shared/cachet.ts";
 
 export type ConventionCtx = {
   org: Record<string, string>;
@@ -51,8 +52,8 @@ export type ConventionCtx = {
   ficheProgramme?: { libelle: string; valeur: string }[];
   /** Date de signature (« Fait à … le … ») ; vide → pointillés. */
   faitLe?: string;
-  /** Image PNG/JPG de la signature de l'organisme, apposée sous son bloc. */
-  signatureOrganisme?: Uint8Array;
+  /** Cachet de l'organisme et signature posée par-dessus, apposés sous son bloc. */
+  cachet?: ImagesCachet | null;
 };
 
 // Polices standard = encodage WinAnsi : on garde accents, €, tirets et
@@ -361,19 +362,12 @@ export async function construireConvention(c: ConventionCtx): Promise<Uint8Array
   deuxColonnes({ t: "Pour l'Organisme de formation", b: true }, { t: "Pour le Client / Bénéficiaire", b: true });
   deuxColonnes({ t: "Nom, qualité, signature" }, { t: "Nom, qualité, signature, cachet" });
   if (responsable || c.representantEntreprise) deuxColonnes({ t: responsable, i: true }, { t: c.representantEntreprise, i: true }, 9.5);
-  // Signature de l'organisme : proportions conservées, plafonnée pour tenir
-  // dans sa colonne sans écraser le bloc (une image scannée peut être énorme).
-  if (c.signatureOrganisme?.length) {
-    const b = c.signatureOrganisme;
-    const img = b[0] === 0x89 && b[1] === 0x50 ? await pdf.embedPng(b)
-      : b[0] === 0xff && b[1] === 0xd8 ? await pdf.embedJpg(b) : null;
-    if (img) {
-      const echelle = Math.min(150 / img.width, 60 / img.height);
-      const w = img.width * echelle, h = img.height * echelle;
-      place(h + 8);
-      page.drawImage(img, { x: M, y: y - h - 4, width: w, height: h });
-      y -= h + 8;
-    }
+  // Cachet et signature de l'organisme : proportions conservées, plafonnés pour
+  // tenir dans la colonne sans écraser le bloc (une image scannée peut être énorme).
+  if (aUnCachet(c.cachet)) {
+    place(70);
+    const h = await apposerCachet(pdf, page, c.cachet, { x: M, y: y - 64, largeur: 150, hauteur: 60, haut: true });
+    y -= h + 8;
   }
 
   // ═══ Annexe : programme détaillé ═══

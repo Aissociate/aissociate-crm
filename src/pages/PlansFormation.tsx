@@ -126,9 +126,13 @@ export default function PlansFormation() {
       // retenu, pour que l'oubli d'un stagiaire se voie avant l'envoi.
       const label = AGEFICE_DOCS.find((d) => d.kind === kind)?.label;
       const effectif = (res as { effectif?: number } | null)?.effectif ?? 0;
+      // Attestation d'assiduité : les points à vérifier avant de signer.
+      const points = (res as { avertissements?: string[] } | null)?.avertissements ?? [];
       alert(kind === 'convention' && effectif > 1
         ? `${label} générée — ${effectif} stagiaires dans l'effectif.`
-        : `${label} généré.`);
+        : points.length
+          ? `${label} généré.\n\nÀ vérifier avant de signer :\n• ${points.join('\n• ')}\n\nChaque champ se corrige depuis le dossier (étape « Après la formation »).`
+          : `${label} généré.`);
     } catch (e) {
       alert(`Génération impossible : ${e instanceof Error ? e.message : String(e)}`);
     } finally {

@@ -2,6 +2,7 @@
 // convocations produites, tableau à deux colonnes, sections, signature.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "npm:pdf-lib@1.17.1";
 import type { Modele } from "./modeles.ts";
+import { apposerCachet, aUnCachet, type ImagesCachet } from "../_shared/cachet.ts";
 
 // WinAnsi garde aussi tirets, guillemets typographiques et points de suspension.
 export function cleanAnsi(s: unknown): string {
@@ -15,7 +16,7 @@ export function cleanAnsi(s: unknown): string {
 }
 
 /** Rendu d'un modèle (modeles.ts) : en-tête centré, tableau, sections, contact, signature. */
-export async function rendreModele(pdf: PDFDocument, m: Modele, org: Record<string, string>, signature: PDFImage | null, logo: PDFImage | null) {
+export async function rendreModele(pdf: PDFDocument, m: Modele, org: Record<string, string>, signature: ImagesCachet | null, logo: PDFImage | null) {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const fontB = await pdf.embedFont(StandardFonts.HelveticaBold);
   const W = 595, H = 842, M = 56, L = W - 2 * M;
@@ -80,9 +81,9 @@ export async function rendreModele(pdf: PDFDocument, m: Modele, org: Record<stri
       for (const ln of wrap(b.texte, font, 8.5, L)) { page.drawText(ln, { x: M, y, size: 8.5, font, color: noir }); y -= 11; }
     }
   }
-  if (m.signature && signature) {
-    const w = 150, h = (signature.height / signature.width) * w;
-    place(h + 6);
-    page.drawImage(signature, { x: M, y: y - h, width: w, height: h });
+  // Cachet de l'organisme, signature posée par-dessus.
+  if (m.signature && aUnCachet(signature)) {
+    place(86);
+    await apposerCachet(pdf, page, signature, { x: M, y: y - 80, largeur: 170, hauteur: 80, haut: true });
   }
 }
