@@ -150,7 +150,7 @@ td.r,th.r{text-align:right}
       <p class="lead">Aissociate déploie des « employés virtuels » IA dans les TPE et PME réunionnaises : un assistant qui prend en charge les devis, les relances, les réponses aux clients et les publications. Nous cherchons des commerciaux indépendants pour prospecter, décrocher des rendez-vous et signer.</p>
     </div>
     <div class="facts">
-      <div class="card wash fact"><b>Commission</b><span>30 % sur chaque installation + 10 % de l'abonnement client pendant 12 mois</span></div>
+      <div class="card wash fact"><b>Commission</b><span>30 % du montant encaissé la première année, puis 10 % à vie tant que le client reste abonné</span></div>
       <div class="card wash fact"><b>Prospects fournis</b><span>Fichiers qualifiés et rendez-vous transmis chaque jour</span></div>
       <div class="card wash fact"><b>Autonomie</b><span>Statut indépendant, vous organisez votre temps</span></div>
     </div>
@@ -162,7 +162,7 @@ td.r,th.r{text-align:right}
         <li><b>4 calculs rapides</b> : commissions et objectifs.</li>
         <li><b>4 réponses écrites</b> : votre pitch, une objection, votre organisation, vos motivations.</li>
       </ul>
-      <p class="muted" style="margin-top:12px">Comptez 20 à 25 minutes. Vos réponses sont gardées sur cet appareil si vous fermez la page. À la fin, vous obtenez un <b>code dossier</b> à nous transmettre.</p>
+      <p class="muted" style="margin-top:12px">Comptez 20 à 25 minutes. Vos réponses sont gardées sur cet appareil si vous fermez la page. À la fin, vos réponses nous sont transmises automatiquement ; vous gardez un <b>code dossier</b> en cas de besoin.</p>
     </div>
     <div class="nav"><span></span><button class="btn" id="b-start" type="button">Commencer le test</button></div>
   </section>
@@ -250,7 +250,9 @@ td.r,th.r{text-align:right}
 "use strict";
 /* ================= CONFIGURATION ================= */
 const CONTACT_EMAIL = "contact@aissociate.re";           // adresse de réception des codes dossier (laisser vide pour masquer le bouton e-mail)
-const SEUIL_CONVOQUER = 70;         // score global à partir duquel on convoque
+// Envoi automatique du résultat au CRM (Conseillers > Candidats). Vide = seulement le code à envoyer par e-mail.
+const CRM_FONCTION = "https://api.aissociate.re/functions/v1/recrutement-test";
+const SEUIL_CONVOQUER = 70;        // score global à partir duquel on convoque
 const SEUIL_ETUDIER = 55;           // score global à partir duquel on étudie le dossier
 const STORE_KEY = "ais-test-commercial-v1";
 
@@ -363,9 +365,9 @@ const SJT = [
 ];
 
 const CALC = [
- {id:"c1",q:"Exemple fictif : un client paie 500 € d'installation et 100 € d'abonnement par mois. Quelle commission totale touchez-vous sur ses 12 premiers mois (30 % de l'installation + 10 % de l'abonnement) ?",unit:"€",a:270,tol:0.5},
+ {id:"c1",q:"Exemple fictif : un client a un contrat à 150 € HT par mois. Quelle commission totale touchez-vous sur ses deux premières années (30 % la 1re année, puis 10 %) ?",unit:"€",a:720,tol:0.5},
  {id:"c2",q:"Vous signez 15 % des rendez-vous que vous menez. Combien de rendez-vous vous faut-il pour 9 signatures dans le mois ?",unit:"RDV",a:60,tol:0},
- {id:"c3",q:"Exemple fictif : vous signez 10 clients chaque mois, abonnement moyen de 150 €/mois, tous restent actifs. Quelle commission récurrente percevez-vous au titre du 4ᵉ mois (abonnements des clients signés les mois 1 à 4) ?",unit:"€",a:600,tol:0.5},
+ {id:"c3",q:"Exemple fictif : vous signez 10 clients chaque mois, contrat moyen de 150 € HT/mois, tous restent abonnés. Quelle commission percevez-vous au titre du 4ᵉ mois (30 % des contrats des clients signés les mois 1 à 4) ?",unit:"€",a:1800,tol:0.5},
  {id:"c4",q:"Vous passez 50 appels par jour. Un appel sur 10 aboutit à un rendez-vous et 15 % des rendez-vous signent. Combien de signatures obtenez-vous en 20 jours ouvrés ?",unit:"signatures",a:15,tol:0}
 ];
 
@@ -475,13 +477,42 @@ async function decode(code){
   if(m[1]==="Z"){if(typeof DecompressionStream==="undefined")throw new Error("navigateur");const ds=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));bytes=new Uint8Array(await new Response(ds).arrayBuffer());}
   return JSON.parse(new TextDecoder().decode(bytes));
 }
+/* Rapport transmis au CRM (fonction recrutement-test) : le score calculé ici, le détail
+   des réponses et le code dossier, qui permet de tout revérifier dans l'espace recruteur. */
+function rapportCRM(d,code){
+  const s=score(d), P=d.profil||{};
+  return {
+    global:s.global, verdict:s.verdict, cls:s.cls, ko:s.ko.map(t=>({texte:t})), parts:s.parts,
+    competences:Object.keys(COMPS).map(k=>({libelle:COMPS[k],pct:s.pct[k]})),
+    a_creuser:s.weak.map(k=>({libelle:COMPS[k],question:PROBES[k]})),
+    situations:s.sjtDet.map(x=>({competence:COMPS[x.q.c],question:x.q.q,reponse:x.o?x.o.t:"",attendu:x.best.t,points:x.p})),
+    calculs:s.calcDet.map(x=>({question:x.c.q,reponse:x.v||"",attendu:x.c.a.toLocaleString("fr-FR")+" "+x.c.unit,ok:x.ok})),
+    profil_declare:PROFIL.map(p=>{const o=p.opts.find(z=>z.k===P[p.k]);return {question:p.q,reponse:o?o.t:"",points:o?o.p:0};}),
+    ecrites:OPEN.map(o=>({question:o.q,reponse:(d.open||{})[o.id]||""})),
+    duree_ms:d.meta&&d.meta.start&&d.meta.end?d.meta.end-d.meta.start:0, passe_le:d.meta&&d.meta.end||Date.now()
+  };
+}
+async function envoyerAuCRM(d,code){
+  const r=await fetch(CRM_FONCTION,{method:"POST",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined,
+    body:JSON.stringify({profil:d.profil,rapport:rapportCRM(d,code),code})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.ok) throw new Error(j.erreur||("HTTP "+r.status));
+}
 async function finish(){
   if(!st.meta.end){st.meta.end=Date.now();save();}
   const dossier={v:1,profil:st.profil,sjt:st.sjt,calc:st.calc,open:st.open,meta:{start:st.meta.start,end:st.meta.end}};
   const code=await encode(dossier); $("#code-out").value=code;
-  if(CONTACT_EMAIL){const who=((st.profil.prenom||"")+" "+(st.profil.nom||"")).trim();
-    const a=$("#b-mail");a.hidden=false;a.href="mailto:"+CONTACT_EMAIL+"?subject="+encodeURIComponent("Candidature commercial indépendant – "+who)+"&body="+encodeURIComponent("Bonjour,\n\nVoici mon code dossier :\n\n"+code+"\n\n"+who);
-    $("#done-msg").textContent="Copiez votre code dossier et envoyez-le à "+CONTACT_EMAIL+". Sans ce code, nous ne recevons pas vos réponses.";}
+  const msg=$("#done-msg"), a=$("#b-mail"), who=((st.profil.prenom||"")+" "+(st.profil.nom||"")).trim();
+  const secours=()=>{ if(!CONTACT_EMAIL) return;
+    a.hidden=false;a.href="mailto:"+CONTACT_EMAIL+"?subject="+encodeURIComponent("Candidature commercial indépendant – "+who)+"&body="+encodeURIComponent("Bonjour,\n\nVoici mon code dossier :\n\n"+code+"\n\n"+who);
+    msg.textContent="L'envoi automatique n'a pas abouti. Copiez votre code dossier et envoyez-le à "+CONTACT_EMAIL+" : sans ce code, nous ne recevons pas vos réponses."; };
+  const transmis=()=>{ a.hidden=true; $("#t-done").textContent="Merci, vos réponses nous sont parvenues";
+    msg.textContent="Votre test a bien été transmis à notre équipe. Vous n'avez rien d'autre à envoyer : gardez simplement le code ci-dessous en cas de besoin."; };
+  if(st.meta.sent){transmis();return;}
+  if(!CRM_FONCTION){secours();return;}
+  msg.textContent="Transmission de vos réponses…";
+  try{await envoyerAuCRM(dossier,code); st.meta.sent=Date.now(); save(); transmis();}
+  catch(e){secours();}
 }
 $("#b-copy").addEventListener("click",async()=>{const ta=$("#code-out");try{await navigator.clipboard.writeText(ta.value);}catch(e){ta.focus();ta.select();try{document.execCommand("copy");}catch(_){}}$("#copied").hidden=false;});
 

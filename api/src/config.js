@@ -36,7 +36,7 @@ export const config = {
   functions: {
     url: process.env.FUNCTIONS_URL ?? 'http://aissociate-functions:8000',
     // Fonctions publiques (verify_jwt = false chez Supabase au 18/11/2026).
-    noVerifyJwt: new Set((process.env.FUNCTIONS_NO_VERIFY_JWT ?? 'mcp,studio,signature,chatbot,sitemap-blog,generate-article,studio-demo,linkedin-oauth,qualiopi-cron,newsletter-unsubscribe').split(',').map((s) => s.trim()).filter(Boolean)),
+    noVerifyJwt: new Set((process.env.FUNCTIONS_NO_VERIFY_JWT ?? 'mcp,studio,signature,chatbot,sitemap-blog,generate-article,studio-demo,linkedin-oauth,qualiopi-cron,newsletter-unsubscribe,recrutement-test').split(',').map((s) => s.trim()).filter(Boolean)),
     timeoutMs: Number(process.env.FUNCTIONS_TIMEOUT_MS ?? 400_000),
     bodyLimit: 60 * 1024 * 1024,
   },
