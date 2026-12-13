@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Users, TrendingUp, FolderKanban, Euro, ListTodo, FolderArchive,
-  Plus, Trash2, UserRound, AlarmClock, Phone, IdCard, Save,
+  Plus, Trash2, UserRound, AlarmClock, Phone, IdCard, Save, Briefcase, ClipboardCheck,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { supabase } from '@/lib/supabase';
@@ -11,7 +12,9 @@ import { FileUpload, FileLink } from '@/components/FileUpload';
 import { ROLE_LABELS } from '@/lib/constants';
 import { usePipelineColonnes } from '@/lib/pipeline';
 import { fullName, initials, formatMoney, formatDate } from '@/lib/utils';
-import type { Profile, Contact, Opportunite, Dossier, ContactAction, ConseillerDocument } from '@/lib/database.types';
+import type { Profile, Contact, Opportunite, Dossier, ContactAction, ConseillerDocument, Candidat } from '@/lib/database.types';
+import Candidats from './conseillers/Candidats';
+import { estValide } from './conseillers/statutCandidat';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -26,6 +29,12 @@ const statutTone = (s: string | null): 'success' | 'warning' | 'neutral' => (s =
 
 export default function Conseillers() {
   const { session } = useAuth();
+  // Deux sections : les conseillers commerciaux en poste, et les candidats (résultats du test de recrutement).
+  const [params, setParams] = useSearchParams();
+  const onglet = params.get('onglet') === 'candidats' ? 'candidats' : 'conseillers';
+  const choisirOnglet = (o: 'conseillers' | 'candidats') => setParams(o === 'candidats' ? { onglet: o } : {}, { replace: true });
+  const candidatsTous = useCollection<Candidat>('candidats', { select: 'id, statut' });
+  const candidatsATraiter = candidatsTous.data.filter((c) => !estValide(c.statut) && c.statut !== 'refuse').length;
   const { colonnes: colonnesPipeline } = usePipelineColonnes();
   const profiles = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
   const contacts = useCollection<Contact>('contacts');
@@ -116,9 +125,24 @@ export default function Conseillers() {
 
   return (
     <div>
-      <PageHeader title="Conseillers" subtitle="Affectations, coffre-fort personnel et stats individuelles" />
+      <PageHeader title="Conseillers" subtitle="Conseillers commerciaux en poste et candidats au recrutement" />
 
-      {conseillers.length === 0 ? (
+      <div className="mb-5 flex gap-1 border-b border-line">
+        {([
+          { key: 'conseillers', label: 'Conseillers commerciaux', icon: Briefcase, badge: 0 },
+          { key: 'candidats', label: 'Candidats', icon: ClipboardCheck, badge: candidatsATraiter },
+        ] as const).map((t) => (
+          <button key={t.key} type="button" onClick={() => choisirOnglet(t.key)}
+            className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition ${onglet === t.key ? 'border-brand-500 text-brand-600 dark:text-brand-400' : 'border-transparent text-muted hover:text-fg'}`}>
+            <t.icon className="h-4 w-4" /> {t.label}
+            {t.badge > 0 && <span className="ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-xs font-bold text-white" title="Candidats à traiter">{t.badge}</span>}
+          </button>
+        ))}
+      </div>
+
+      {onglet === 'candidats' ? (
+        <Candidats initialId={params.get('candidat')} />
+      ) : conseillers.length === 0 ? (
         <EmptyState title="Aucun conseiller" message="Les comptes approuvés au rôle « Conseiller » ou « Directeur commercial » apparaîtront ici." />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_1fr]">
