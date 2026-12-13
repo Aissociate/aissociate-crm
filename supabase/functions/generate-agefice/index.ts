@@ -9,16 +9,22 @@
 //     formation), au modèle de l'organisme (voir convention.ts), conclue avec
 //     l'entreprise : l'effectif reprend tous ses apprenants inscrits.
 //   • `emargement`  — FEUILLE D'ÉMARGEMENT (pendant la formation).
-//   • `attestation` — ATTESTATION D'ASSIDUITÉ DE FORMATION ET DE RÈGLEMENT (après).
+//   • `attestation` — ATTESTATION D'ASSIDUITÉ DE FORMATION ET DE RÈGLEMENT (après) :
+//     le modèle officiel 2025/2026 de l'AGEFICE, rempli champ par champ depuis
+//     les sessions du dossier (voir _shared/agefice_attestation). La fenêtre de
+//     contrôle et de saisie passe par `generate-agefice-attestation`.
 //
-// Les modèles AGEFICE des trois derniers sont des PDF plats, sans champ : ils
-// sont reconstruits, sur papier à en-tête de l'organisme comme l'exigent les
-// modèles. Seule la demande préalable est un formulaire remplissable.
+// La convention et la feuille d'émargement sont reconstruites, sur papier à
+// en-tête de l'organisme comme l'exigent les modèles. La demande préalable et
+// l'attestation sont les formulaires officiels, jamais aplatis.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "npm:pdf-lib@1.17.1";
 import { construireConvention } from "./convention.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { chargerContexte, preremplir, produirePdf } from "../_shared/agefice_attestation/contexte.ts";
+import { manquants } from "../_shared/agefice_attestation/champs.ts";
+import { chargerCachet } from "../_shared/cachet.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -137,6 +143,30 @@ Deno.serve(async (req: Request) => {
     if (direct && type !== "convention") return json({ error: "Sans plan, seule la convention est générable" }, 400);
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+    // ── Attestation d'assiduité : modèle officiel, rempli depuis les sessions ──
+    if (type === "attestation") {
+      const x = await chargerContexte(sb, { planId });
+      if (!x) return json({ error: "Plan introuvable" }, 404);
+      const { champs, avertissements } = preremplir(x);
+      // Production directe : le document sort même incomplet (il reste
+      // complétable à la main), ce qui manque est signalé.
+      const manque = manquants(champs);
+      if (manque.length) avertissements.unshift(`Champs restés vides, à compléter sur le document : ${manque.join(", ")}.`);
+      const octets = await produirePdf(sb, champs, x.org);
+      const fichier = `agefice-attestation-${crypto.randomUUID()}.pdf`;
+      const { error: errDepot } = await sb.storage.from("plans")
+        .upload(fichier, octets, { contentType: "application/pdf", upsert: false });
+      if (errDepot) return json({ error: `Dépôt du fichier impossible : ${errDepot.message}` }, 500);
+      const titreDoc = `${LIBELLE.attestation} — ${champs.stagiaire || champs.intitule || "à compléter"}`;
+      const { error: errIns } = await sb.from("plan_pdfs").insert({
+        plan_id: planId ?? null, titre: titreDoc, kind: "attestation",
+        apprenant: champs.stagiaire, organisme: champs.entreprise || champs.organisme,
+        fichier_url: fichier, created_by: userId,
+      });
+      if (errIns) return json({ error: errIns.message }, 500);
+      return json({ ok: true, titre: titreDoc, fichier_url: fichier, kind: "attestation", avertissements });
+    }
 
     // ── Contexte commun ──
     // En mode direct, un plan « virtuel » porte les mêmes champs. S'il s'appuie
@@ -479,9 +509,9 @@ Deno.serve(async (req: Request) => {
     }
 
     // ═════════════════════════════════════════════════════════════════════════
-    // Émargement / attestation : modèles AGEFICE reconstruits
+    // Émargement : modèle AGEFICE reconstruit
     // ═════════════════════════════════════════════════════════════════════════
-    async function construirePdfPlat(kind: Exclude<TypeDoc, "demande" | "convention">): Promise<Uint8Array> {
+    async function construirePdfPlat(kind: "emargement"): Promise<Uint8Array> {
       const pdf = await PDFDocument.create();
       const font = await pdf.embedFont(StandardFonts.Helvetica);
       const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -560,57 +590,6 @@ Deno.serve(async (req: Request) => {
         T("Cachet", M, y, { size: 8, color: muted });
         T("Cachet", W / 2 + 10, y, { size: 8, color: muted });
       };
-
-      if (kind === "attestation") {
-        enTete("ATTESTATION D'ASSIDUITÉ DE FORMATION ET DE RÈGLEMENT", "Modèle AGEFICE - 2025/2026");
-
-        para(`Je soussigné(e) ${clean(representant) || "..............................."} agissant en qualité de ${clean(cfg.responsable_qualite) || "..............................."} de ${clean(org.nom)}, enregistré sous le numéro de déclaration d'activité ${clean(org.nda) || "................"} auprès de la DREETS/DRIEETS/DEETS de ${clean(cfg.prefet_region) || "..............................."}, atteste que :`);
-        saut(0.5);
-        champ("- Madame ou Monsieur :", apprenant);
-        champ("- de :", entreprise?.raison_sociale);
-        para("- a bien suivi l'action de formation telle que détaillée ci-dessous.");
-        saut(0.6);
-
-        T("Formation concernée", M, y, { size: 11, f: bold }); saut(0.9);
-        champ("Intitulé de formation :", intitule);
-        champ("Date de démarrage :", frDate(dateDebut));
-        champ("Date de fin :", frDate(dateFin));
-        champ("Nom et qualité du formateur :", formateur);
-        champ("Nombre de participants :", String(Math.round(nbSaisi) || 1));
-        saut(0.5);
-
-        // Tableau des durées prévues / réalisées
-        const cols = [M, M + 250, M + 355, W - M];
-        const ligneTab = (l: string, prevu: string, realise: string, o: { f?: PDFFont; fond?: boolean } = {}) => {
-          if (o.fond) page.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 15, color: zebra });
-          T(l, cols[0] + 4, y, { size: 9, f: o.f });
-          T(prevu, cols[1] + 4, y, { size: 9, f: o.f });
-          T(realise, cols[2] + 4, y, { size: 9, f: o.f });
-          page.drawLine({ start: { x: M, y: y - 5 }, end: { x: W - M, y: y - 5 }, thickness: 0.5, color: line });
-          saut(1.05);
-        };
-        ligneTab("Durée en heure(s)", "Prévue", "Réalisée", { f: bold, fond: true });
-        const modalite = String(plan.modalite ?? "presentiel");
-        const enPresentiel = modalite !== "distanciel" && modalite !== "e-learning";
-        ligneTab("Durée en présentiel individuel", "", "");
-        ligneTab("Durée en présentiel collectif", enPresentiel && dureeH ? `${dureeH} h` : "", enPresentiel && dureeH ? `${dureeH} h` : "");
-        ligneTab("Durée en distanciel synchrone", !enPresentiel && dureeH ? `${dureeH} h` : "", !enPresentiel && dureeH ? `${dureeH} h` : "");
-        ligneTab("Durée en distanciel asynchrone", "", "");
-        saut(0.5);
-
-        para("L'organisme de formation assure avoir réalisé la formation conformément aux modalités détaillées dans la demande préalable de financement d'action de formation et/ou dans la convention de formation signée avec le stagiaire et dans le respect des critères de financement de l'AGEFICE. Il assure avoir fourni la double assistance technique et pédagogique prévue par les textes et s'engage à conserver l'ensemble des pièces justificatives permettant de démontrer la réalité et le suivi de l'action, de l'accompagnement et de l'assistance du stagiaire.", { size: 8.5, color: muted });
-        saut(0.4);
-
-        T("Si la facture acquittée n'est pas transmise :", M, y, { size: 10, f: bold }); saut();
-        para("J'atteste également que le bénéficiaire de cette action a bien réglé la totalité du coût pédagogique H.T. (ou de sa participation au coût pédagogique H.T.) pour un montant de :", { size: 9 });
-        champ("Montant :", prixHT ? eur(prixHT) : "", { size: 9 });
-        champ("En lettres :", "", { size: 9 });
-        champ("Payé par :", "", { size: 9 });
-        champ("En date(s) du :", "", { size: 9 });
-        saut(0.4);
-        para("L'AGEFICE se réserve le droit de suspendre les paiements en cas de non-conformité, de procéder à tout signalement auprès des autorités compétentes et d'initier toutes procédures, y compris juridictionnelles, en cas de fausses déclarations ou justificatifs mensongers.", { size: 8, color: muted });
-        signatures("L'organisme de formation", "Le stagiaire");
-      }
 
       if (kind === "emargement") {
         enTete("FEUILLE D'ÉMARGEMENT", "Modèle AGEFICE - Février 2016");
@@ -755,7 +734,7 @@ Deno.serve(async (req: Request) => {
         || [entreprise?.adresse, [entreprise?.code_postal, entreprise?.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
       return await construireConvention({
-        org,
+        org, cachet: await chargerCachet(sb, org),
         responsable: {
           civilite: cfg.responsable_civilite, prenom: cfg.responsable_prenom,
           nom: cfg.responsable_nom, qualite: cfg.responsable_qualite,

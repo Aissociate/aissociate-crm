@@ -3,7 +3,7 @@
 export type Organisme = {
   nom?: string; qualiopi?: string; email?: string; telephone?: string; adresse?: string;
   code_postal?: string; ville?: string; siret?: string; nda?: string; tva_intra?: string;
-  forme_juridique?: string; capital?: string; logo_url?: string; signature_url?: string; naf?: string; pays?: string;
+  forme_juridique?: string; capital?: string; logo_url?: string; signature_url?: string; signature_manuscrite_url?: string; naf?: string; pays?: string;
 };
 export type Smtp = { host?: string; port?: number; secure?: boolean; user?: string; from?: string; password?: string };
 export type Imap = { host?: string; port?: number; user?: string; password?: string };

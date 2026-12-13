@@ -40,10 +40,18 @@ export function CarteOrganisme({
           </Field>
         </div>
         <div className="sm:col-span-2">
-          <Field label="Cachet + signature" hint="Incrusté sur les attestations et documents signés (PNG/JPG, fond transparent de préférence)">
+          <Field label="Cachet" hint="Apposé sur les attestations, certificats, conventions et autres documents signés (PNG/JPG, fond transparent de préférence). Une image « cachet + signature » déjà composée convient aussi.">
             <div className="flex items-center gap-3">
               <FileUpload bucket="documents" onUploaded={(v) => setOrganisme({ ...organisme, signature_url: v })} label="Téléverser le cachet" />
               {organisme.signature_url && <FileLink bucket="documents" value={organisme.signature_url} onClear={() => setOrganisme({ ...organisme, signature_url: '' })} />}
+            </div>
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="Signature" hint="Facultatif. Votre signature seule (PNG à fond transparent) : elle est posée par-dessus le cachet sur les documents produits. Pensez à enregistrer après le dépôt.">
+            <div className="flex items-center gap-3">
+              <FileUpload bucket="documents" onUploaded={(v) => setOrganisme({ ...organisme, signature_manuscrite_url: v })} label="Téléverser la signature" />
+              {organisme.signature_manuscrite_url && <FileLink bucket="documents" value={organisme.signature_manuscrite_url} onClear={() => setOrganisme({ ...organisme, signature_manuscrite_url: '' })} />}
             </div>
           </Field>
         </div>

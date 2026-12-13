@@ -173,10 +173,11 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         objectifs: { type: "string" },
       }, ["contact_id", "formation_id"]);
     tool("proposer_generation_document",
-      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement, attestation d'assiduité ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire.",
+      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement ; l'attestation d'assiduité et de règlement AGEFICE de fin de parcours (type « attestation_assiduite », à partir du dossier : dossier_id, ou à défaut plan_id) : le modèle officiel de l'AGEFICE rempli depuis les sessions du dossier, l'émargement du stagiaire et la facture — le résultat liste les points à vérifier, à relayer tels quels à l'utilisateur, qui peut tout corriger dans le dossier (étape « Après la formation », « Préparer l'attestation ») ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire.",
       {
         type: { type: "string", enum: TYPES_DOCUMENT },
         devis_id: { type: "string" }, facture_id: { type: "string" }, plan_id: { type: "string" },
+        dossier_id: { type: "string", description: "Attestation d'assiduité AGEFICE : le dossier du stagiaire (vu via fiche_dossier ou lister_dossiers)" },
         session_id: { type: "string", description: "Requis pour une convocation" },
         contact_ids: { type: "array", items: { type: "string" }, description: "Convocation : limiter à ces stagiaires (défaut : tous les inscrits)" },
         groupee: { type: "boolean", description: "Convocation : true = un seul PDF pour tous les stagiaires retenus ; false (défaut) = un PDF par stagiaire" },
@@ -468,11 +469,19 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
         return `Générer ${qui} pour la session « ${s.titre} » du ${String(s.date_debut ?? "").slice(0, 10)}`;
       }
       if (!AGEFICE[type]) return { erreur: `Type de document inconnu : ${type}` };
+      if (type === "attestation_assiduite" && a.dossier_id) {
+        const { data: d } = await db.from("dossiers").select("intitule, contacts(prenom, nom)").eq("id", String(a.dossier_id)).maybeSingle();
+        if (!d) return introuvable("Dossier");
+        // Selon le client, la jointure revient en objet ou en tableau d'un élément.
+        const brut = d.contacts as unknown;
+        const c = (Array.isArray(brut) ? brut[0] : brut) as { prenom: string | null; nom: string | null } | null | undefined;
+        return `Générer l'attestation d'assiduité et de règlement AGEFICE (modèle officiel) de ${fullName(c?.prenom, c?.nom) || "ce stagiaire"} pour le dossier « ${d.intitule ?? ""} »`;
+      }
       const { data } = await db.from("plans_formation").select("nom").eq("id", String(a.plan_id ?? "")).maybeSingle();
       if (!data) return introuvable("Plan de formation (requis pour un document AGEFICE)");
       const libelles: Record<string, string> = {
         agefice_demande: "la demande préalable AGEFICE", convention: "la convention de formation",
-        feuille_emargement: "la feuille d'émargement", attestation_assiduite: "l'attestation d'assiduité",
+        feuille_emargement: "la feuille d'émargement", attestation_assiduite: "l'attestation d'assiduité et de règlement AGEFICE (modèle officiel)",
       };
       return `Générer ${libelles[type]} du plan « ${data.nom} »`;
     }
@@ -776,6 +785,19 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
       }
       if (type === "convocation") return await genererConvocations(x, String(a.session_id), contactsVoulus(a), a.groupee === true);
       if (!AGEFICE[type]) return { ok: false, erreur: `Type de document inconnu : ${type}` };
+      if (type === "attestation_assiduite") {
+        // Modèle officiel, rempli depuis les sessions du dossier ; les points à
+        // vérifier reviennent dans le résultat pour que l'assistant les relaie.
+        const dossierId = str(a.dossier_id), planId = str(a.plan_id);
+        if (!dossierId && !planId) return { ok: false, erreur: "Indiquez le dossier (dossier_id) ou le plan (plan_id) de l'attestation." };
+        const r = await appelFonction(x, "generate-agefice-attestation", { action: "auto", dossierId, planId, userId: await moi(db) });
+        if (!r.ok) return { ok: false, erreur: r.erreur! };
+        const points = Array.isArray(r.data?.avertissements) ? r.data!.avertissements : [];
+        return {
+          ok: true, entite: dossierId ? "dossiers" : "plans_formation", entite_id: (dossierId ?? planId)!,
+          resultat: { ...r.data, points_a_verifier: points, ou_corriger: "Dossier, étape « Après la formation » : « Préparer l'attestation » (tous les champs sont modifiables avant de produire le PDF)." },
+        };
+      }
       const r = await appelFonction(x, "generate-agefice", { planId: String(a.plan_id), type: AGEFICE[type], userId: await moi(db) });
       return r.ok ? { ok: true, entite: "plans_formation", entite_id: String(a.plan_id), resultat: r.data } : { ok: false, erreur: r.erreur! };
     }
