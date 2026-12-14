@@ -37,7 +37,8 @@
 //   admin_rapport {workspace_id, mois}              → rapport mensuel de valeur + en-tête du client
 // Client : rapport {mois?: "AAAA-MM"}               → rapport mensuel de valeur (sans aucun coût)
 // Gouvernance (gouvernance.ts) :
-//   public  onboarding_soumettre {contact_nom, email, telephone?, accord, reponses}
+//   public  onboarding_config → {captcha: clé publique Turnstile | null}
+//   public  onboarding_soumettre {contact_nom, email, telephone?, accord, reponses, captcha?}
 //   client  perimetre | suspendre {suspendu} (propriétaire) | journal
 //           livrables | livrable_soumettre {message_id} | livrable_decider {id, statut, commentaire?, raison (refus : trop_long | mauvais_ton | pas_le_moment | autre)} (propriétaire)
 //           livrable_modifier {id, champs} (version précédente gardée, repasse à valider)
@@ -89,7 +90,7 @@ import * as bureau from "./bureau.ts";
 import * as agendas from "./agendas.ts";
 import { creerInvitation, ouvrirInvitation } from "./invitations.ts";
 import { egaliteSure } from "./taches.ts";
-import { deciderLivrable, depenseJour, etatEspace, garde, journaliser, lireJournal, listerLivrables, modifierLivrable, provisionner, motDePasseProvisoire, soumettreLivrable, soumettreOnboarding, suspendre, verifierJournal } from "./gouvernance.ts";
+import { captchaCleSite, deciderLivrable, depenseJour, etatEspace, garde, journaliser, lireJournal, listerLivrables, modifierLivrable, provisionner, motDePasseProvisoire, soumettreLivrable, soumettreOnboarding, suspendre, verifierJournal } from "./gouvernance.ts";
 import * as responsables from "./responsables.ts";
 import { creerBoite, secretsWebhook } from "./agentmail.ts";
 import { verifierSvix } from "./liaison.ts";
@@ -444,6 +445,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // ── Questionnaire d'onboarding public (/studio/demarrer) ──
+    if (action === "onboarding_config") return json({ captcha: captchaCleSite() });
     if (action === "onboarding_soumettre") {
       const depuis = body.depuis ? ` (depuis ${String(body.depuis).slice(0, 60)})` : "";
       const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null;
@@ -537,6 +539,8 @@ Deno.serve(async (req: Request) => {
       await sb.from("studio_login_echecs").delete().eq("email", email);
       const s = await chargerSession(sb, token);
       if (!s) return json({ error: "Votre espace est inactif ou expiré. Contactez Aissociate." }, 403);
+      // Première connexion : l'adresse e-mail est prouvée, le harnais métier peut être généré.
+      await harnais.apresConnexion(sb, s.ws.id).catch((e) => console.error("[studio] harnais à la connexion :", e instanceof Error ? e.message : String(e)));
       return json({ token, ...(await construireMe(sb, s)) });
     }
 
@@ -549,8 +553,8 @@ Deno.serve(async (req: Request) => {
     if (textesCgv && s.user.cgv_version !== textesCgv.version && !["me", "logout", "change_password", "cgv", "cgv_accepter", "bug_signaler"].includes(action)) {
       return json({ error: "Acceptez les conditions générales pour accéder à votre Studio.", cgv: true }, 403);
     }
-    if (essai.essaiTermine(s.ws) && !essai.ACTIONS_APRES_ESSAI.has(action)) {
-      return json({ error: essai.MESSAGE_FIN, essai_termine: true }, 402);
+    if (essai.enSommeil(s.ws) && !essai.ACTIONS_APRES_ESSAI.has(action)) {
+      return json({ error: essai.messageSommeil(s.ws), essai_termine: true }, 402);
     }
 
     switch (action) {
@@ -1307,6 +1311,7 @@ Deno.serve(async (req: Request) => {
         const acteur = `client:${s.user.email}`;
         if (!payant) {
           if (enCours) return json({ error: "Pour revenir au Stage gratuit, résiliez depuis « Gérer mon abonnement » : vous y passerez à la fin de la période payée." }, 409);
+          if (essai.stageTermine(s.ws)) return json({ error: "Vos 30 jours de stage sont terminés : choisissez un contrat payant pour réveiller vos agents." }, 409);
           await stripe.appliquerContrat(sb, s.ws.id, choix);
           await sb.from("studio_workspaces").update({ essai_fin: null, offre: s.ws.offre === "essai" ? "essentiel" : s.ws.offre }).eq("id", s.ws.id);
           await journaliser(sb, { wsId: s.ws.id, acteur, action: "contrat_choisi", detail: { contrat: choix.contrat } });

@@ -41,7 +41,7 @@ const FAQ = [
   { question: 'Combien vais-je toucher ?', answer: '30 % du montant hors taxes encaissé pendant les 12 premiers mois de chaque client que vous nous apportez, puis 10 % tant qu’il reste abonné, sans limite de durée.' },
   { question: 'Comment un client m’est-il attribué ?', answer: 'Par votre lien personnel, ou parce que vous nous l’avez présenté vous-même. En cas de doute, nous en parlons avec vous avant la signature.' },
   { question: 'Faut-il être expert en IA ?', answer: 'Non. Vous recommandez, nous installons et accompagnons. Vos clients sont suivis par l’équipe Aissociate à La Réunion.' },
-  { question: 'Mes contacts doivent-ils payer pour essayer ?', answer: 'Non. Ils commencent en stage gratuit, sans limite de durée ni carte bancaire. C’est ce qui rend la recommandation facile.' },
+  { question: 'Mes contacts doivent-ils payer pour essayer ?', answer: 'Non. Ils commencent par un stage gratuit de 30 jours, sans carte bancaire. C’est ce qui rend la recommandation facile.' },
   { question: 'Puis-je l’utiliser pour mes propres clients ?', answer: 'Oui, c’est même le cas le plus courant : un cabinet ou une agence qui équipe ses clients et touche une commission sur leurs contrats.' },
   { question: 'Quand suis-je payé ?', answer: 'Les commissions sont calculées sur les sommes réellement encaissées. Le rythme et les modalités de versement figurent dans votre contrat de partenariat.' },
 ];
@@ -227,7 +227,7 @@ export default function Affiliation() {
             <div className="mt-10 grid gap-8 md:grid-cols-3">
               {[
                 { i: Repeat, t: 'Des commissions récurrentes', d: '30 % la première année, puis 10 % chaque mois tant que le client reste. Un client fidèle vous rapporte pendant des années.' },
-                { i: BadgeCheck, t: 'Un essai sans risque', d: 'Vos contacts commencent en stage gratuit, sans carte bancaire ni limite de durée. Recommander ne leur coûte rien.' },
+                { i: BadgeCheck, t: 'Un essai sans risque', d: 'Vos contacts commencent par un stage gratuit de 30 jours, sans carte bancaire. Recommander ne leur coûte rien.' },
                 { i: Handshake, t: 'Nous faisons le reste', d: 'Installation, accompagnement, support : vos clients sont suivis par Aissociate, organisme certifié Qualiopi à La Réunion.' },
               ].map(({ i: I, t, d }) => (
                 <div key={t} className="border-t-2 border-neutral-900 pt-5">

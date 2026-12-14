@@ -89,17 +89,17 @@ describe('e-mails de relance', () => {
   });
   it('rappelle les contrats payants de la grille, avec leurs prix', () => {
     expect(lignesContrats()).toEqual([
-      'Temps partiel : 75 h de travail par mois, 3 outils reliés — 59 € HT par mois',
-      'Temps plein : 151,67 h de travail par mois, 6 outils reliés — 149 € HT par mois',
-      'Équipe complète : 201,67 h de travail par mois, 12 outils reliés — 287 € HT par mois',
+      'Temps partiel : 1\u00a0500 missions par mois (75 h de travail), 3 outils reliés — 59 € HT par mois',
+      'Temps plein : 3\u00a0033 missions par mois (151,67 h de travail), 6 outils reliés — 149 € HT par mois',
+      'Équipe complète : 4\u00a0033 missions par mois (201,67 h de travail), 12 outils reliés — 287 € HT par mois',
     ]);
   });
   it('heures : dit le travail fait, rappelle les contrats et propose la démo', () => {
     const m = courriel(heures, SITE);
-    expect(m.objet).toBe('Vos agents arrivent au bout de leurs heures du mois');
+    expect(m.objet).toBe('Vos agents arrivent au bout de leurs missions du mois');
     expect(m.texte).toContain('Bonjour Marie,');
-    expect(m.texte).toContain('« Boulangerie Payet » ont déjà travaillé 8 h 30 sur les 10 h de leur stage');
-    expect(m.texte).toContain('Temps partiel : 75 h');
+    expect(m.texte).toContain('« Boulangerie Payet » ont déjà traité 170 missions sur les 200 de leur stage (8 h 30 de travail)');
+    expect(m.texte).toContain('Temps partiel : 1\u00a0500 missions');
     expect(m.texte).toContain('https://aissociate.re/#capture');
     expect(m.texte).toContain('https://aissociate.re/studio/reglages/perimetre/contrat');
     expect(m.texte).toContain('20 minutes en visio');
@@ -107,7 +107,7 @@ describe('e-mails de relance', () => {
   });
   it('heures : ne dépasse jamais le total du stage dans le texte', () => {
     const plein = aRelancer([espace('a', { demandes_mois: 260 })], [], LE_14)[0];
-    expect(courriel(plein, SITE).texte).toContain('déjà travaillé 10 h sur les 10 h');
+    expect(courriel(plein, SITE).texte).toContain('déjà traité 200 missions sur les 200');
   });
   it('silence : propose la démo sans parler des contrats, et protège le HTML', () => {
     const m = courriel(jamais, SITE);

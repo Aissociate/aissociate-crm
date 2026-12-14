@@ -53,8 +53,10 @@ export type Me = {
     nouveaute_vue?: string | null };
   /** Essai gratuit en cours ou terminé (null : espace hors essai ou abonnement payé). */
   essai?: { fin: string; jours_restants: number; termine: boolean } | null;
-  /** Stage : badge d'accès offert la première semaine (null hors Stage). */
-  badge_decouverte?: { fin: string; jours_restants: number; termine: boolean } | null;
+  /** Stage de 30 jours : fin, jours restants, terminé = agents en sommeil (null hors Stage). */
+  stage?: { fin: string; jours_restants: number; termine: boolean } | null;
+  /** Stage : badge d'accès offert 7 jours dès le premier outil relié ; fin null = pas encore commencé. */
+  badge_decouverte?: { fin: string | null; jours_restants: number; termine: boolean; commence?: boolean } | null;
   workspace: { id: string; nom: string; offre: string; quota_messages_mois: number | null; contexte_entreprise: string; expire_le: string | null; suspendu?: boolean;
     /** Au moins une action part sans validation (Réglages › Autonomie). */
     autonomie_active?: boolean };

@@ -48,7 +48,7 @@ type HarnaisVu = {
 };
 
 const STATUTS_HARNAIS: Record<string, string> = {
-  en_cours: 'Génération en cours (2 à 4 minutes)…', pret: 'Prêt', echec: 'Échec', a_lancer: 'Pas encore généré',
+  en_cours: 'Génération en cours (2 à 4 minutes)…', pret: 'Prêt', echec: 'Échec', a_lancer: 'Pas encore généré', premiere_connexion: 'Généré à la première connexion du client',
 };
 
 /** Où en est le client : essai en cours ou terminé, abonnement Stripe (mêmes règles que essai.ts). */

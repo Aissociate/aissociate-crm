@@ -23,6 +23,17 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-stage-30-jours-missions',
+    date: '2026-12-14',
+    titre: 'Le stage dure 30 jours, et le travail de vos agents se compte en missions',
+    texte: [
+      "Le temps de travail de vos agents s'affiche désormais en missions : une mission, c'est une demande traitée par un agent. Une heure de travail vaut 20 missions. Le stage en donne 200 par mois, le temps partiel 1 500, le temps plein 3 033.",
+      "Le stage gratuit dure maintenant 30 jours. Ensuite, vos agents se mettent en sommeil : vos conversations, documents et réglages restent conservés, et un contrat les réveille aussitôt. Si vous étiez déjà en stage, vos 30 jours commencent aujourd'hui.",
+      "L'outil que vous pouvez relier gratuitement pendant le stage reste ouvert 7 jours à partir du moment où vous le reliez, et non plus à partir de la création de votre espace. Les visuels et vidéos sont réservés aux contrats.",
+    ],
+    lien: { to: '/studio/reglages/perimetre/contrat', label: 'Voir les contrats' },
+  },
+  {
     id: '2026-12-premiere-mission',
     date: '2026-12-14',
     titre: 'Une première mission prête à lancer, dès votre arrivée',

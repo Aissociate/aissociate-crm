@@ -194,8 +194,10 @@ export type Session = {
     contrat: string | null;
     /** Badges d'accès (connecteurs) et casier (Go) du contrat ; null = sans limite. */
     connecteurs_max: number | null; stockage_go: number | null;
-    /** Création de l'espace : départ du badge de découverte du Stage (contrats.ts). */
+    /** Création de l'espace. */
     created_at?: string | null;
+    /** Fin du Stage gratuit (mise en sommeil ensuite) et départ du badge de découverte (contrats.ts). */
+    stage_fin?: string | null; decouverte_debut?: string | null;
   };
 };
 
@@ -203,7 +205,7 @@ export type Session = {
 // Session
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const SELECT_WS = "id, nom, offre, quota_messages_mois, contexte_entreprise, expire_le, actif, modele, essai_fin, abonnement_statut, contrat, connecteurs_max, stockage_go, created_at";
+export const SELECT_WS = "id, nom, offre, quota_messages_mois, contexte_entreprise, expire_le, actif, modele, essai_fin, abonnement_statut, contrat, connecteurs_max, stockage_go, created_at, stage_fin, decouverte_debut";
 
 export function versSession(sessionId: string, u: Record<string, unknown>, w: Record<string, unknown>): Session {
   return {
@@ -218,6 +220,7 @@ export function versSession(sessionId: string, u: Record<string, unknown>, w: Re
       contrat: (w.contrat as string | null) ?? null,
       connecteurs_max: (w.connecteurs_max as number | null) ?? null, stockage_go: (w.stockage_go as number | null) ?? null,
       created_at: (w.created_at as string | null) ?? null,
+      stage_fin: (w.stage_fin as string | null) ?? null, decouverte_debut: (w.decouverte_debut as string | null) ?? null,
     },
   };
 }
@@ -230,8 +233,8 @@ export async function sessionUtilisateur(sb: SupabaseClient, userId: string, ori
   const w = u.studio_workspaces as unknown as Record<string, unknown>;
   if (!u.actif || !w.actif) return null;
   if (w.expire_le && String(w.expire_le) < new Date().toISOString().slice(0, 10)) return null;
-  // Essai terminé sans abonnement : plus de mission par e-mail ni de tâche planifiée.
-  if (essai.essaiTermine(w as { essai_fin?: string | null; abonnement_statut?: string | null })) return null;
+  // Essai ou Stage terminé sans abonnement : plus de mission par e-mail ni de tâche planifiée.
+  if (essai.enSommeil(w as Parameters<typeof essai.enSommeil>[0])) return null;
   return versSession(origine, u as unknown as Record<string, unknown>, w);
 }
 

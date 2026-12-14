@@ -227,34 +227,47 @@ async function parcours(sb: SupabaseClient, res: Resultat[]) {
       return `Agent ajouté, ${agents.length} agents dans l'équipe.`;
     });
 
-    await controler(res, E, "parcours.connecteur", "Stage : un badge d'accès la première semaine, aucun ensuite", async () => {
+    await controler(res, E, "parcours.connecteur", "Stage : un badge d'accès 7 jours dès le premier outil, aucun ensuite", async () => {
       const pre = prerequis(p.token, "la connexion"); if (pre) return pre;
       const connecter = (type: string, adresse: string) => studio("connecteur_enregistrer", { token: p.token, type, infos: { adresse: `${adresse}@${DOMAINE_TEST}` }, accord: true });
       const nettoyer = () => sb.from("studio_connecteurs").delete().eq("workspace_id", p.wsId);
       const zernioKo = (r: { statut: number; data: Record<string, unknown> }) => { if (r.statut === 503) echec(`Contrôle impossible (HTTP 503) : ${erreurDe(r.data)}`, "Les connecteurs de l'espace n'ont pas pu être comptés (Zernio indisponible ?).", "Voir le contrôle Zernio ci-dessous.", "alerte"); };
       const verifier = "Vérifier refusConnecteurEssai (etats.ts), contrats.badgesEffectifs et facturationEspace (facturation.ts).";
 
-      // Première semaine : un outil accepté, le deuxième refusé.
+      // Premier outil : accepté, et les 7 jours du badge commencent ; le deuxième est refusé.
       const un = await connecter("outlook", "premier");
       zernioKo(un);
       if (un.statut !== 200) { await nettoyer(); echec(`Premier connecteur en Stage : HTTP ${un.statut} (${erreurDe(un.data)}).`, "Le badge d'accès offert la première semaine du Stage n'est pas accordé.", verifier); }
       await sb.from("studio_connecteurs").update({ statut: "connecte" }).eq("workspace_id", p.wsId);
+      const { data: dd } = await sb.from("studio_workspaces").select("decouverte_debut").eq("id", p.wsId).single();
+      if (!dd?.decouverte_debut) { await nettoyer(); echec("Le premier outil relié n'a pas démarré les 7 jours du badge de découverte.", "Le badge offert ne s'arrêtera jamais.", verifier); }
       const deux = await connecter("google", "second");
       await nettoyer();
       zernioKo(deux);
       if (deux.statut === 200) echec("Un deuxième connecteur a été accepté en Stage.", "La limite d'un seul badge offert n'est plus appliquée.", verifier);
       if (deux.statut !== 402) echec(`Deuxième connecteur en Stage : HTTP ${deux.statut} au lieu de 402 (${erreurDe(deux.data)}).`, "Réponse inattendue du Studio.", `Vérifier connecteur_enregistrer (index.ts) et ${LOGS}.`, "alerte");
 
-      // Semaine passée (espace vieilli de 8 jours, puis remis à sa date) : plus aucun badge.
-      const { data: w } = await sb.from("studio_workspaces").select("created_at").eq("id", p.wsId).single();
-      await sb.from("studio_workspaces").update({ created_at: new Date(Date.now() - (contrats.BADGE_DECOUVERTE_JOURS + 1) * 86_400_000).toISOString() }).eq("id", p.wsId);
+      // 7 jours passés (premier outil relié il y a 8 jours) : plus aucun badge.
+      await sb.from("studio_workspaces").update({ decouverte_debut: new Date(Date.now() - (contrats.BADGE_DECOUVERTE_JOURS + 1) * 86_400_000).toISOString() }).eq("id", p.wsId);
       const apres = await connecter("outlook", "apres");
       await nettoyer();
-      await sb.from("studio_workspaces").update({ created_at: w?.created_at }).eq("id", p.wsId);
       zernioKo(apres);
-      if (apres.statut === 200) echec("Un connecteur a été accepté en Stage après la première semaine.", "Le badge offert ne prend pas fin au bout de 7 jours.", verifier);
-      if (apres.statut !== 402) echec(`Connecteur après la première semaine : HTTP ${apres.statut} au lieu de 402 (${erreurDe(apres.data)}).`, "Réponse inattendue du Studio.", `Vérifier connecteur_enregistrer (index.ts) et ${LOGS}.`, "alerte");
-      return "Stage : un connecteur accepté la première semaine, le deuxième refusé (402), aucun après 7 jours (402).";
+      if (apres.statut === 200) echec("Un connecteur a été accepté en Stage 8 jours après le premier outil.", "Le badge offert ne prend pas fin au bout de 7 jours.", verifier);
+      if (apres.statut !== 402) echec(`Connecteur 8 jours après le premier outil : HTTP ${apres.statut} au lieu de 402 (${erreurDe(apres.data)}).`, "Réponse inattendue du Studio.", `Vérifier connecteur_enregistrer (index.ts) et ${LOGS}.`, "alerte");
+      return "Stage : un connecteur accepté (début des 7 jours), le deuxième refusé (402), aucun après 7 jours (402).";
+    });
+
+    await controler(res, E, "parcours.sommeil", "Stage terminé : agents en sommeil, abonnement accessible", async () => {
+      const pre = prerequis(p.token, "la connexion"); if (pre) return pre;
+      const { data: w } = await sb.from("studio_workspaces").select("stage_fin").eq("id", p.wsId).single();
+      if (!w?.stage_fin) echec("L'espace en Stage n'a pas de date de fin.", "Le Stage resterait gratuit sans limite.", "Vérifier provisionner (gouvernance.ts, stage_fin).");
+      await sb.from("studio_workspaces").update({ stage_fin: new Date(Date.now() - 60_000).toISOString() }).eq("id", p.wsId);
+      const conv = await studio("conversations", { token: p.token });
+      const peri = await studio("perimetre", { token: p.token });
+      await sb.from("studio_workspaces").update({ stage_fin: w?.stage_fin }).eq("id", p.wsId);
+      if (conv.statut !== 402) echec(`Stage terminé : les agents répondent encore (HTTP ${conv.statut}).`, "La mise en sommeil après 30 jours ne s'applique pas.", "Vérifier essai.enSommeil (index.ts) et SELECT_WS (socle.ts).");
+      if (peri.statut !== 200) echec(`Stage terminé : « Mon abonnement » répond HTTP ${peri.statut}.`, "Le client endormi ne peut plus choisir de contrat.", "Vérifier essai.ACTIONS_APRES_ESSAI.");
+      return "Stage terminé : agents en sommeil (402), abonnement accessible.";
     });
 
     await controler(res, E, "parcours.recharge", "Page de paiement d'une recharge (Stripe)", async () => {

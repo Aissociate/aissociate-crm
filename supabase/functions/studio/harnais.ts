@@ -6,8 +6,10 @@
 // d'évaluation. Une seconde passe relit et corrige. Le résultat est enregistré comme pack propre
 // à l'espace (studio_packs_metier, code ws-<id>) et branché aussitôt sur tous ses agents.
 //
-// Déclencheurs : création de l'espace (provisionner), rattrapage par taches_cron (espaces au
-// statut vide), bouton « Générer le harnais » du CRM (admin_harnais).
+// Déclencheurs : première connexion du propriétaire (statut « premiere_connexion » posé à la
+// création de l'espace), rattrapage par taches_cron (espaces au statut vide), bouton « Générer le
+// harnais » du CRM (admin_harnais). Pas de génération à l'inscription : une adresse fausse ou un
+// robot ne déclenchent ainsi aucun appel au modèle (la connexion prouve l'adresse e-mail).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { extraireJson } from "./ameliorations_regles.ts";
 import { journaliser } from "./journal.ts";
@@ -16,7 +18,9 @@ import {
 } from "./harnais_regles.ts";
 
 export const FONCTION_JOB = "studio-harnais";
-const MODELE_DEFAUT = "anthropic/claude-sonnet-4.5";
+// DeepSeek (décision du 14/12/2026, au lieu de Claude Sonnet) : même modèle que les agents,
+// une génération coûte quelques dixièmes de centime. Réglable par parametres.ai.model_harnais.
+const MODELE_DEFAUT = "deepseek/deepseek-v4.1-flash-1017";
 /** Un passage « en cours » plus vieux que ça est considéré comme interrompu. */
 const VERROU_MS = 30 * 60_000;
 const DOMAINE_TEST = "controle.aissociate.re";
@@ -27,7 +31,9 @@ async function appeler(apiKey: string, modele: string, messages: Message[]): Pro
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Aissociate Studio - harnais" },
-    body: JSON.stringify({ model: modele, temperature: 0.2, max_tokens: 12_000, messages, usage: { include: true } }),
+    // Raisonnement réduit : le harnais est du JSON structuré, et le raisonnement d'un modèle comme
+    // DeepSeek consomme sinon une partie des tokens de sortie.
+    body: JSON.stringify({ model: modele, temperature: 0.2, max_tokens: 16_000, reasoning: { effort: "low" }, messages, usage: { include: true } }),
     // Une passe produit ~7 000 tokens (2 à 3 min). Le runtime du VPS n'impose pas la limite de 150 s.
     signal: AbortSignal.timeout(300_000),
   });
@@ -143,15 +149,27 @@ export function lancer(sb: SupabaseClient, wsId: string, o: { verrouPose?: boole
   (globalThis as unknown as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil(travail);
 }
 
+/** Statut posé à la création : la génération attend la première connexion du propriétaire. */
+export const STATUT_ATTENTE_CONNEXION = "premiere_connexion";
+
 /**
- * À la création d'un espace : génération automatique si un secteur est renseigné. Les espaces du
- * contrôle quotidien (e-mail de test) en sont exclus, pour ne pas payer une génération par jour.
+ * À la création d'un espace : rien n'est généré tout de suite. Avec un secteur, l'espace attend la
+ * première connexion (apresConnexion) ; sans secteur, ou pour le contrôle quotidien (e-mail de
+ * test), il reste « a_lancer » (génération seulement depuis le CRM).
  */
 export async function apresCreation(sb: SupabaseClient, wsId: string, email: string, secteur: string | null): Promise<void> {
   const test = email.toLowerCase().endsWith(`@${DOMAINE_TEST}`);
-  // Colonne absente tant que la migration n'est pas appliquée : erreur ignorée, rien n'est lancé.
-  const { error } = await sb.from("studio_workspaces").update({ harnais_statut: test || !secteur ? "a_lancer" : null }).eq("id", wsId);
-  if (!error && !test && secteur) lancer(sb, wsId);
+  // Colonne absente tant que la migration n'est pas appliquée : erreur ignorée.
+  await sb.from("studio_workspaces").update({ harnais_statut: test || !secteur ? "a_lancer" : STATUT_ATTENTE_CONNEXION }).eq("id", wsId);
+}
+
+/** Après une connexion réussie : lance la génération si l'espace l'attendait (une seule fois). */
+export async function apresConnexion(sb: SupabaseClient, wsId: string): Promise<void> {
+  // Passage atomique « premiere_connexion » → « en_cours » : deux connexions simultanées ne lancent qu'une génération.
+  const { data } = await sb.from("studio_workspaces")
+    .update({ harnais_statut: "en_cours", harnais_maj: new Date().toISOString() })
+    .eq("id", wsId).eq("harnais_statut", STATUT_ATTENTE_CONNEXION).select("id");
+  if (data?.length) lancer(sb, wsId, { verrouPose: true });
 }
 
 /** Rattrapage (taches_cron) : espaces avec secteur et sans harnais, 2 par passage. */
