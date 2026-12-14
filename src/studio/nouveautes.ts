@@ -31,7 +31,7 @@ export const NOUVEAUTES: Nouveaute[] = [
       "Le stage gratuit dure maintenant 30 jours. Ensuite, vos agents se mettent en sommeil : vos conversations, documents et réglages restent conservés, et un contrat les réveille aussitôt. Si vous étiez déjà en stage, vos 30 jours commencent aujourd'hui.",
       "L'outil que vous pouvez relier gratuitement pendant le stage reste ouvert 7 jours à partir du moment où vous le reliez, et non plus à partir de la création de votre espace. Les visuels et vidéos sont réservés aux contrats.",
     ],
-    lien: { to: '/studio/reglages/perimetre/contrat', label: 'Voir les contrats' },
+    lien: { to: '/studio/reglages/perimetre', label: 'Voir mon périmètre' },
   },
   {
     id: '2026-12-premiere-mission',
