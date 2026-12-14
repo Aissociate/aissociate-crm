@@ -40,8 +40,8 @@ const LIEN_ESSAI = '/studio/demarrer?depuis=agents-ia';
 const PRIX_PLEIN = CONTRATS.find((c) => c.id === 'plein')?.prix ?? 149;
 const COMPARAISON = [
   { critere: 'Recrutement', salarie: "Annonce, entretiens, contrat de travail, déclaration préalable à l'embauche : souvent plusieurs semaines.", agent: 'Dix minutes de questionnaire. Il connaît vos prix, votre ton et vos clients dès le premier jour.' },
-  { critere: "Période d'essai", salarie: "Jusqu'à deux mois pour un employé en CDI, avant que l'engagement devienne durable.", agent: "Un stage gratuit, sans limite de durée ni carte bancaire. Vous payez seulement s'il vous est utile." },
-  { critere: 'Coût', salarie: "Au SMIC, plus de 1 800 € brut par mois, auxquels s'ajoutent les cotisations patronales.", agent: `${PRIX_PLEIN} € HT par mois pour 151,67 h de travail (contrat temps plein), agents illimités.` },
+  { critere: "Période d'essai", salarie: "Jusqu'à deux mois pour un employé en CDI, avant que l'engagement devienne durable.", agent: "Un stage gratuit de 30 jours, sans carte bancaire. Vous payez seulement s'il vous est utile." },
+  { critere: 'Coût', salarie: "Au SMIC, plus de 1 800 € brut par mois, auxquels s'ajoutent les cotisations patronales.", agent: `${PRIX_PLEIN} € HT par mois pour 3 033 missions, soit 151,67 h de travail (contrat temps plein), agents illimités.` },
   { critere: 'Temps de travail', salarie: '35 h par semaine ; au plus 10 h par jour et 48 h par semaine, heures supplémentaires majorées.', agent: 'Ses heures se répartissent quand vous en avez besoin, soir et week-end compris. 20 h de plus pour 19,90 €.' },
   { critere: 'Absences', salarie: 'Deux jours et demi de congés payés par mois travaillé, arrêts maladie, remplacements à organiser.', agent: "Pas de planning de congés ni de remplaçant à trouver : vos agents répondent toute l'année." },
   { critere: 'Montée en compétences', salarie: "L'employeur doit adapter son salarié à son poste et le former : du temps et un budget.", agent: "Il apprend de vos documents et de vos corrections. Pour votre équipe, un parcours d'intégration finançable par l'OPCO." },
@@ -123,8 +123,8 @@ const AGENTS: Agent[] = [
 
 const faqAgents = () => [
   { question: 'Est-ce un chatbot de plus ?', answer: "Non. Chaque agent est un spécialiste avec des missions cadrées (ses « super-pouvoirs »). Il connaît votre entreprise : votre fiche, vos tarifs, votre charte, les contenus que vous avez déjà validés. Si une demande sort de son métier, il ne bricole pas : il la confie au bon collègue." },
-  { question: 'Combien ça coûte vraiment ?', answer: `Vos agents commencent en stage, gratuitement et sans limite de durée (10 h de travail par mois, un outil relié la première semaine). Ensuite, vous choisissez un contrat : ${PAYANTS.map((c) => `${c.nom} à ${eur(c.prix)}`).join(', ')} HT par mois, agents illimités. Vous ne payez que les heures de travail et les accès à vos outils dont ils ont besoin. En CDD, sans engagement ; en CDI annuel, deux mois offerts.` },
-  { question: 'Puis-je essayer avant de payer ?', answer: "Oui : tout commence par un stage gratuit, sans carte bancaire et sans limite de durée. Vous décrivez votre entreprise en 10 minutes, votre espace s'ouvre aussitôt et vos identifiants arrivent par e-mail. Vous signez un contrat seulement quand vous voulez plus d'heures ou brancher vos outils : rien n'est facturé automatiquement." },
+  { question: 'Combien ça coûte vraiment ?', answer: `Vos agents commencent en stage, gratuitement pendant 30 jours (200 missions par mois, un de vos outils relié 7 jours). Ensuite, vous choisissez un contrat : ${PAYANTS.map((c) => `${c.nom} à ${eur(c.prix)}`).join(', ')} HT par mois, agents illimités. Vous ne payez que les missions de vos agents et les accès à vos outils dont ils ont besoin. En CDD, sans engagement ; en CDI annuel, deux mois offerts.` },
+  { question: 'Puis-je essayer avant de payer ?', answer: "Oui : tout commence par un stage gratuit de 30 jours, sans carte bancaire. Vous décrivez votre entreprise en 10 minutes, votre espace s'ouvre aussitôt et vos identifiants arrivent par e-mail. Vous signez un contrat quand vous voulez plus de missions, garder vos outils reliés ou continuer après 30 jours : rien n'est facturé automatiquement." },
   { question: 'Les connecteurs sont-ils compris ?', answer: `Chaque outil relié (messagerie, agenda, réseau social, logiciel…) utilise un badge d'accès. Les contrats en comprennent : ${PAYANTS.map((c) => `${c.badges} en ${c.nom.toLowerCase()}`).join(', ')}. Un badge de plus coûte ${eur(prixAvenant('badges'))} HT par mois. Le stage en offre ${BADGES_DECOUVERTE === 1 ? 'un' : BADGES_DECOUVERTE} pendant les ${BADGE_DECOUVERTE_JOURS} premiers jours, puis aucun.` },
   { question: 'Sam peut-il me trouver des prospects ?', answer: `Oui, avec l'option Prospection. Vous lui décrivez une cible (« les restaurants de Saint-Pierre », « les garages du Port ») et il vous rend la liste des entreprises trouvées sur Google Maps : nom, activité, adresse, téléphone, site web, note et, quand l'entreprise en affiche une sur son site, adresse e-mail de contact. L'option se règle à part, en ligne depuis votre espace : ${eur(PROSPECTION.prix)} HT les ${CONTACTS_PACK} contacts, en une fois, sans abonnement. Un contact correspond à une fiche trouvée ; ce que vous n'utilisez pas se reporte. En stage, ${PROSPECTION.offertsStage} contacts sont offerts pour essayer. Il s'agit de coordonnées que les entreprises publient elles-mêmes ; toutes n'affichent pas d'adresse e-mail. Vous restez responsable de la façon dont vous les contactez.` },
   { question: 'En combien de temps est-ce opérationnel ?', answer: `Vos agents répondent dès l'ouverture de votre espace, avec ce que vous avez décrit dans le questionnaire. Si vous voulez aller plus vite, un formateur installe vos agents et forme votre équipe en une demi-journée (parcours d'intégration à ${eur(INTEGRATION_HT)} HT, finançable par votre OPCO).` },
@@ -224,7 +224,7 @@ export default function AgentsIA() {
     <>
       <SEO
         title={`Studio IA : votre équipe d'agents IA — stage gratuit, contrats dès ${PRIX_MIN} €/mois | Aissociate`}
-        description={`Sept agents IA spécialistes (assistante, marketing, commercial, SEO, juridique, RH, comptabilité) qui connaissent votre entreprise. Ils commencent en stage gratuit, sans limite de durée ; contrats dès ${PRIX_MIN} € HT/mois, agents illimités, accompagnement à La Réunion.`}
+        description={`Sept agents IA spécialistes (assistante, marketing, commercial, SEO, juridique, RH, comptabilité) qui connaissent votre entreprise. Ils commencent par un stage gratuit de 30 jours ; contrats dès ${PRIX_MIN} € HT/mois, agents illimités, accompagnement à La Réunion.`}
         keywords="agent IA PME, agents IA La Réunion, agent IA gratuit, assistant IA entreprise 974, IA marketing réseaux sociaux, automatisation TPE Réunion"
         url={`${SITE_URL}/`}
         image={`${SITE_URL}/agents-ia/studio/equipe-og.jpg`}
@@ -247,7 +247,7 @@ export default function AgentsIA() {
             </h1>
             <p className="mt-6 max-w-2xl text-lg text-neutral-300">
               Sept spécialistes qui connaissent vos prix, votre ton et vos clients : posts, prospection, e-mails, articles,
-              courriers, recrutement. Vous décidez, ils préparent. Ils commencent <b className="text-white">en stage, gratuitement et sans limite de durée</b>, sans carte bancaire.
+              courriers, recrutement. Vous décidez, ils préparent. Ils commencent <b className="text-white">par un stage gratuit de 30 jours</b>, sans carte bancaire.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Essai />
@@ -273,7 +273,7 @@ export default function AgentsIA() {
             </figure>
             <ul className="mt-10 flex flex-wrap gap-x-8 gap-y-3 text-sm text-neutral-300">
               {[
-                [BadgeCheck, 'Stage gratuit, sans limite de durée ni carte bancaire'],
+                [BadgeCheck, 'Stage gratuit de 30 jours, sans carte bancaire'],
                 [Clock, `Contrats dès ${PRIX_MIN} € HT/mois, sans engagement en CDD`],
                 [Lock, 'Données hébergées en Europe, RGPD'],
                 [ShieldCheck, 'Aissociate, organisme certifié Qualiopi'],
@@ -296,7 +296,7 @@ export default function AgentsIA() {
           </div>
           <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Essai texte="Je veux une équipe, pas un outil" />
-            <span className="text-sm text-neutral-600">Gratuit, sans carte bancaire, sans limite de durée.</span>
+            <span className="text-sm text-neutral-600">Gratuit pendant 30 jours, sans carte bancaire.</span>
           </div>
         </section>
 
@@ -486,7 +486,7 @@ export default function AgentsIA() {
                   ['Visuels et vidéos IA', 'Générés à la demande, rangés dans votre galerie, prêts à publier.'],
                   ['Des badges d\'accès à vos outils', `Messagerie, agenda, réseaux sociaux, logiciels : ${PAYANTS.map((c) => c.badges).join(', ')} badges selon le contrat, ${eur(prixAvenant('badges'))} HT / mois le badge de plus (détail ci-dessous).`],
                   ['Formation continue', 'Vos agents reçoivent toutes les mises à jour sans supplément, quel que soit le contrat.'],
-                  ['Un stage gratuit, sans limite de durée', 'Sans carte bancaire. Rien n\'est facturé tant que vous ne signez pas de contrat.'],
+                  ['Un stage gratuit de 30 jours', 'Sans carte bancaire. Rien n\'est facturé tant que vous ne signez pas de contrat.'],
                 ].map(([t, d]) => (
                   <li key={t} className="flex gap-3 rounded-xl border border-neutral-200 p-4">
                     <Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
@@ -527,7 +527,7 @@ export default function AgentsIA() {
                       <dd className="text-3xl font-semibold">{eur(calcul.mensuel)}<span className="text-sm font-normal text-neutral-500"> HT / mois</span></dd>
                     </div>
                     {calcul.annuel != null && <p className="text-xs text-neutral-500">Soit {eur(calcul.annuel)} HT réglés pour l'année (12 mois pour le prix de 10).</p>}
-                    <p className="text-xs text-neutral-500">Agents illimités. 1 heure de travail = 20 actions d'agent. Avenants à tout moment : heures, badges, responsables, archives.</p>
+                    <p className="text-xs text-neutral-500">Agents illimités. 1 mission = une demande traitée par un agent ; 1 heure de travail = 20 missions. Avenants à tout moment : missions, badges, responsables, archives.</p>
                   </dl>
                   <div className="mt-6"><Essai plein /></div>
                   <p className="mt-2 text-center text-xs text-neutral-500">Sans carte bancaire. Vous signez le contrat depuis votre espace, quand vous voulez.</p>
@@ -601,7 +601,7 @@ export default function AgentsIA() {
           <ShieldCheck className="mx-auto h-12 w-12 text-orange-500" />
           <h2 className="mt-4 text-3xl font-semibold tracking-tight">Notre engagement : vous essayez avant de payer.</h2>
           <p className="mt-4 text-lg text-neutral-700">
-            Vos agents commencent en stage, gratuitement, sans carte bancaire et sans limite de durée. Ensuite, un contrat sans engagement en CDD,
+            Vos agents commencent par un stage gratuit de 30 jours, sans carte bancaire. Ensuite, un contrat sans engagement en CDD,
             que vous arrêtez quand vous voulez. Et si le Studio n'est pas le bon outil pour vous, nous vous le dirons franchement.
           </p>
           <div className="mt-6"><Essai /></div>

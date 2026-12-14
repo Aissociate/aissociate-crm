@@ -7,7 +7,7 @@ import { appel } from '../api';
 import { Avatar, Bouton, Carte, Chargement, Titre, cx } from '../composants';
 import Confirmation from '../composants/Confirmation';
 import { useStudio } from '../StudioApp';
-import { bulletin, contrat as contratDe, droits, type Choix } from '../../../supabase/functions/studio/contrats';
+import { bulletin, contrat as contratDe, droits, libelleTemps, type Choix } from '../../../supabase/functions/studio/contrats';
 
 const PAGE_CONTRAT = '/studio/reglages/perimetre/contrat';
 
@@ -70,7 +70,7 @@ function Jauge({ label, q }: { label: string; q: Quota }) {
 
 export default function PagePerimetre() {
   const { me, gerer, rafraichir } = useStudio();
-  const essaiFini = Boolean(me.essai?.termine);
+  const essaiFini = Boolean(me.essai?.termine || me.stage?.termine);
   const [ajout, setAjout] = useState<string | null>(null);
   const [p, setP] = useState<Perimetre | null>(null);
   const [erreur, setErreur] = useState('');
@@ -178,14 +178,14 @@ export default function PagePerimetre() {
                   <p className="mt-2 text-2xl font-semibold">{ch ? c.nom : 'Aucun contrat'}{ch && c.prix > 0 ? <span className="text-base font-normal text-neutral-400"> · {ch.cdi ? 'CDI annuel' : 'CDD mensuel'}</span> : null}</p>
                   <p className="mt-1 text-3xl font-semibold">{eur(b?.mensuel_ht ?? 0)}<span className="text-base font-normal text-neutral-400"> HT / mois</span></p>
                   <p className="mt-1 text-xs text-neutral-500">
-                    {enCoursC ? (STATUTS[a.statut!] ?? a.statut) : ch?.contrat === 'stage' ? 'Gratuit, sans limite de durée' : a.statut ? STATUTS[a.statut] ?? a.statut : ''}
+                    {enCoursC ? (STATUTS[a.statut!] ?? a.statut) : ch?.contrat === 'stage' ? (me.stage ? (me.stage.termine ? 'Stage terminé : agents en sommeil' : `Gratuit jusqu'au ${new Date(me.stage.fin).toLocaleDateString('fr-FR')}`) : 'Gratuit') : a.statut ? STATUTS[a.statut] ?? a.statut : ''}
                     {enCoursC && a.fin ? ` · prochaine échéance le ${new Date(a.fin).toLocaleDateString('fr-FR')}` : ''}
                   </p>
                 </div>
                 <div className="min-w-0 flex-1 text-sm text-neutral-600">
                   {dr && (
                     <ul className="grid gap-1 sm:grid-cols-2">
-                      <li>{String(dr.heures).replace('.', ',')} h de travail par mois ({dr.quota_messages_mois} actions)</li>
+                      <li>{libelleTemps(dr.heures)}</li>
                       <li>{dr.connecteurs_max} badge{dr.connecteurs_max > 1 ? 's' : ''} d'accès à vos outils</li>
                       <li>{dr.max_utilisateurs} responsable{dr.max_utilisateurs > 1 ? 's' : ''}</li>
                       <li>Casier de {dr.stockage_go} Go</li>

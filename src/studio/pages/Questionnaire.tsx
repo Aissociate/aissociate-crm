@@ -1,7 +1,7 @@
 // Questionnaire d'onboarding public (/studio/demarrer) : la demande arrive dans
 // CRM › Studio IA clients › Demandes, notée /100, avec un lead dans le CRM.
 // La définition des questions est partagée avec l'Edge Function (source unique).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { appel } from '../api';
@@ -15,6 +15,40 @@ const BROUILLON = 'studio.questionnaire';
 const champ = 'w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm outline-none focus:border-neutral-900 focus:bg-white';
 
 type Contact = { contact_nom: string; email: string; telephone: string };
+
+type Turnstile = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (id?: string) => void };
+declare global { interface Window { turnstile?: Turnstile } }
+
+/**
+ * Captcha Cloudflare Turnstile, affiché seulement si le serveur en donne la clé publique
+ * (secrets TURNSTILE_SITE_KEY et TURNSTILE_SECRET posés). Sans clé : rien n'est chargé.
+ */
+function useCaptcha(actif: boolean) {
+  const [cle, setCle] = useState<string | null>(null);
+  const [jeton, setJeton] = useState('');
+  const zone = useRef<HTMLDivElement | null>(null);
+  const widget = useRef<string | null>(null);
+  useEffect(() => {
+    appel<{ captcha: string | null }>('onboarding_config', {}).then((r) => setCle(r.captcha)).catch(() => setCle(null));
+  }, []);
+  useEffect(() => {
+    if (!cle || !actif || !zone.current || widget.current) return;
+    const afficher = () => {
+      if (!window.turnstile || !zone.current || widget.current) return;
+      widget.current = window.turnstile.render(zone.current, {
+        sitekey: cle, language: 'fr', callback: (t: string) => setJeton(t), 'expired-callback': () => setJeton(''),
+      });
+    };
+    if (window.turnstile) { afficher(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    s.onload = afficher;
+    document.head.appendChild(s);
+  }, [cle, actif]);
+  const reinitialiser = () => { setJeton(''); if (widget.current) window.turnstile?.reset(widget.current); };
+  return { requis: Boolean(cle), jeton, zone, reinitialiser };
+}
 
 function lireBrouillon(): { reponses: Reponses; contact: Contact } {
   try {
@@ -97,6 +131,7 @@ export default function Questionnaire() {
 
   const section = SECTIONS[etape];
   const derniere = etape === SECTIONS.length - 1;
+  const captcha = useCaptcha(derniere);
 
   const manquante = (): string | null => {
     if (etape === 0) {
@@ -116,11 +151,12 @@ export default function Questionnaire() {
     if (m) { setErreur(m); return; }
     setErreur('');
     if (!derniere) { setEtape(etape + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (!accord) { setErreur('Cochez la case d\'accord pour ouvrir votre essai.'); return; }
+    if (!accord) { setErreur('Cochez la case d\'accord pour ouvrir votre espace.'); return; }
+    if (captcha.requis && !captcha.jeton) { setErreur('Cochez la vérification anti-robot, juste au-dessus du bouton.'); return; }
     setEnvoi(true);
     try {
       const r = await appel<{ essai?: boolean; identifiants_envoyes?: boolean; deja_client?: boolean }>('onboarding_soumettre', {
-        ...contact, reponses, accord, site_web_entreprise: piege, depuis: params.get('depuis') ?? document.referrer.slice(0, 60),
+        ...contact, reponses, accord, site_web_entreprise: piege, captcha: captcha.jeton || undefined, depuis: params.get('depuis') ?? document.referrer.slice(0, 60),
       });
       try { localStorage.removeItem(BROUILLON); } catch { /* */ }
       // L'espace est ouvert : la démo se réserve ensuite, rattachée à la fiche qui vient d'être créée.
@@ -137,6 +173,7 @@ export default function Questionnaire() {
       setFini(r.essai ? (r.identifiants_envoyes ? 'essai' : 'essai_sans_mail') : r.deja_client ? 'deja_client' : 'demande');
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Envoi impossible');
+      captcha.reinitialiser(); // un jeton Turnstile ne sert qu'une fois
     } finally { setEnvoi(false); }
   };
 
@@ -147,7 +184,7 @@ export default function Questionnaire() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-6 w-6" /></div>
           <h1 className="text-2xl font-semibold">{fini === 'essai' ? 'Votre Studio est prêt !' : 'Merci, c\'est bien reçu !'}</h1>
           <p className="mt-3 text-sm text-neutral-600">
-            {fini === 'essai' && <>Vos identifiants viennent de vous être envoyés par e-mail (pensez à vérifier les indésirables). Vos agents démarrent aujourd'hui en stage, gratuitement et sans limite de durée : ils vous attendent déjà.</>}
+            {fini === 'essai' && <>Vos identifiants viennent de vous être envoyés par e-mail (pensez à vérifier les indésirables). Vos agents démarrent aujourd'hui leur stage gratuit de 30 jours : ils vous attendent déjà.</>}
             {fini === 'essai_sans_mail' && <>Votre espace est créé, mais l'e-mail avec vos identifiants n'a pas pu partir. Nous vous les envoyons au plus vite : écrivez-nous à contact@aissociate.re si vous ne les recevez pas.</>}
             {fini === 'deja_client' && <>Cette adresse e-mail a déjà un accès au Studio : connectez-vous avec vos identifiants habituels (ou « Mot de passe oublié ? » sur la page de connexion).</>}
             {fini === 'demande' && <>Nous étudions vos réponses et revenons vers vous sous 48 h ouvrées avec votre plan de démarrage. Vos identifiants d'accès au Studio vous seront transmis dès que votre espace sera prêt.</>}
@@ -184,7 +221,7 @@ export default function Questionnaire() {
       <main className="mx-auto max-w-3xl px-4 py-8">
         {etape === 0 && (
           <p className="mb-6 text-sm text-neutral-600">
-            <b className="text-neutral-900">Gratuit, sans limite de durée ni carte bancaire.</b> Décrivez votre entreprise en 10 minutes : à la fin,
+            <b className="text-neutral-900">Gratuit pendant 30 jours, sans carte bancaire.</b> Décrivez votre entreprise en 10 minutes : à la fin,
             votre espace s'ouvre aussitôt avec les agents choisis, et vos identifiants arrivent par e-mail. Vos agents démarrent
             avec ces informations. Vos réponses sont gardées sur cet appareil si vous faites une pause.
           </p>
@@ -233,6 +270,7 @@ export default function Questionnaire() {
               <span>J'accepte qu'Aissociate utilise ces informations pour étudier ma demande, me recontacter et préparer mon espace. Elles ne sont jamais revendues.</span>
             </label>
           )}
+          {derniere && captcha.requis && <div ref={captcha.zone} />}
         </div>
 
         {erreur && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{erreur}</p>}

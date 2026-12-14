@@ -1,4 +1,4 @@
-// Relance des espaces en Stage (contrat gratuit, 10 h de travail par mois) — règles PURES, testées.
+// Relance des espaces en Stage (contrat gratuit de 30 jours, 200 missions par mois) — règles PURES, testées.
 //
 // Deux motifs, repérés chaque jour (relance_stage.ts) :
 //   « heures »  : l'espace a consommé au moins 80 % des heures du mois ;
@@ -8,7 +8,7 @@
 // espace (un client qui ne répond pas n'est pas relancé indéfiniment).
 // Les textes des deux e-mails sont ici : toute modification passe par l'accord d'Aissociate.
 
-import { ACTIONS_PAR_HEURE, CONTRATS } from "./contrats.ts";
+import { ACTIONS_PAR_HEURE, CONTRATS, libelleTemps } from "./contrats.ts";
 
 export const FONCTION_JOB = "studio-relance-stage";
 /** Clé de `parametres` : { actif, a_blanc, exclus[] }. Absente = désactivée. */
@@ -108,7 +108,7 @@ const dateLongue = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { 
 /** Les contrats payants, tels que la grille les vend (contrats.ts) : une ligne chacun. */
 export function lignesContrats(): string[] {
   return CONTRATS.filter((c) => c.prix > 0).map((c) =>
-    `${c.nom} : ${nombre(c.heures)} h de travail par mois, ${c.badges} outils reliés — ${c.prix} € HT par mois`);
+    `${c.nom} : ${libelleTemps(c.heures)}, ${c.badges} outils reliés — ${c.prix} € HT par mois`);
 }
 
 export type Courriel = { objet: string; texte: string; html: string };
@@ -135,12 +135,12 @@ export function courriel(r: Relance, site: string): Courriel {
   const demo: Bloc = { bouton: "Choisir un créneau de démo", lien: `${site}/#capture` };
 
   if (r.motif === "heures") {
-    const total = (r.espace.quota ?? 0) / ACTIONS_PAR_HEURE;
-    const faites = Math.min(total, r.espace.demandes_mois / ACTIONS_PAR_HEURE);
-    return composer("Vos agents arrivent au bout de leurs heures du mois", [
+    const total = r.espace.quota ?? 0;
+    const faites = Math.min(total, r.espace.demandes_mois);
+    return composer("Vos agents arrivent au bout de leurs missions du mois", [
       bonjour,
-      `Ce mois-ci, les agents de votre Studio IA${espace} ont déjà travaillé ${heuresLisibles(faites)} sur les ${heuresLisibles(total)} de leur stage. C'est bon signe : ils vous sont utiles.`,
-      `Une fois les ${heuresLisibles(total)} atteintes, ils attendent le 1er du mois suivant pour reprendre. Pour qu'ils continuent sans interruption, vous pouvez leur signer un contrat, sans engagement :`,
+      `Ce mois-ci, les agents de votre Studio IA${espace} ont déjà traité ${faites} missions sur les ${total} de leur stage (${heuresLisibles(faites / ACTIONS_PAR_HEURE)} de travail). C'est bon signe : ils vous sont utiles.`,
+      `Une fois les ${total} missions atteintes, ils attendent le 1er du mois suivant pour reprendre. Pour qu'ils continuent sans interruption, vous pouvez leur signer un contrat, sans engagement :`,
       { liste: lignesContrats() },
       { bouton: "Voir les contrats", lien: `${site}/studio/reglages/perimetre/contrat` },
       "Vous hésitez entre deux contrats ? Prenons 20 minutes en visio : nous regardons ensemble ce que vos agents font déjà pour vous, et ce qu'ils pourraient faire de plus.",
@@ -161,7 +161,7 @@ export function courriel(r: Relance, site: string): Courriel {
     { bouton: "Ouvrir mon Studio IA", lien: `${site}/studio` },
     "Vous préférez qu'on vous montre ? Prenons 20 minutes en visio : nous partons de votre activité et vous repartez avec une première mission réglée.",
     demo,
-    "Votre stage reste gratuit, sans limite de durée. Une question ? Répondez simplement à cet e-mail.",
+    "Votre stage reste gratuit pendant 30 jours ; ensuite vos agents se mettent en sommeil, sans rien perdre, jusqu'à votre contrat. Une question ? Répondez simplement à cet e-mail.",
     "L'équipe Aissociate",
     PIED,
   ]);

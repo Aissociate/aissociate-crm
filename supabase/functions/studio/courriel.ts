@@ -86,14 +86,14 @@ export function mailReinitialisation(p: { prenom: string | null; lien: string })
 }
 
 /** E-mail d'accueil de l'essai : adresse de connexion, identifiant, mot de passe provisoire. */
-/** `finEssai` null : contrat Stage gratuit, sans limite de durée (contrats.ts). */
+/** `finEssai` null : contrat Stage gratuit de 30 jours (contrats.ts). */
 export function mailIdentifiants(p: { prenom: string | null; entreprise: string; email: string; motDePasse: string; site: string; finEssai: string | null; jours: number }) {
   const url = `${p.site.replace(/\/$/, "")}/studio/connexion`;
   const fin = p.finEssai ? new Date(p.finEssai).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Indian/Reunion" }) : "";
   const bonjour = `Bonjour${p.prenom ? ` ${p.prenom}` : ""},`;
   const lignes = !p.finEssai ? [
-    `Votre Studio IA${p.entreprise ? ` « ${p.entreprise} »` : ""} est prêt : vos agents commencent en stage, gratuitement et sans limite de durée.`,
-    `En stage, ils disposent de 10 heures de travail par mois. Pendant la première semaine, vous pouvez leur ouvrir un de vos outils (messagerie, agenda ou réseau social), gratuitement. Pour garder cet accès ensuite, en ouvrir d'autres et leur donner plus d'heures, choisissez un contrat dans « Mon abonnement », quand vous voulez.`,
+    `Votre Studio IA${p.entreprise ? ` « ${p.entreprise} »` : ""} est prêt : vos agents commencent leur stage, gratuit pendant 30 jours.`,
+    `En stage, ils traitent jusqu'à 200 missions par mois. Vous pouvez leur ouvrir un de vos outils (messagerie, agenda ou réseau social) : il reste relié gratuitement 7 jours. Pour garder cet accès, en ouvrir d'autres, leur confier plus de missions ou continuer après 30 jours, choisissez un contrat dans « Mon abonnement », quand vous voulez. Vos documents et conversations sont toujours conservés.`,
   ] : [
     `Votre Studio IA${p.entreprise ? ` « ${p.entreprise} »` : ""} est prêt : vous pouvez l'essayer gratuitement pendant ${p.jours} jours, jusqu'au ${fin}.`,
     `Pendant l'essai, vos agents travaillent avec les quotas habituels et vous pouvez connecter un outil (messagerie, agenda ou réseau social). À la fin de l'essai, choisissez votre abonnement dans « Mon périmètre » pour continuer : sans abonnement, l'accès aux agents est suspendu.`,

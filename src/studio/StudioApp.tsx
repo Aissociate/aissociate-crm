@@ -144,7 +144,7 @@ function Coquille() {
   const navigate = useNavigate();
   const [ouvert, setOuvert] = useState(false);
   // Guide de prise en main : tout seul à la première connexion, ensuite seulement à la demande.
-  const [guide, setGuide] = useState(() => !me.essai?.termine
+  const [guide, setGuide] = useState(() => !me.essai?.termine && !me.stage?.termine
     && (me.user.tutoriel_vu === false || (me.user.tutoriel_vu == null && !tutoVuIci(me.user.id))));
   useEffect(() => { if (guide) navigate('/studio'); }, [guide, navigate]);
   const fermerGuide = useCallback(() => {
@@ -152,8 +152,8 @@ function Coquille() {
     try { localStorage.setItem(cleTuto(me.user.id), '1'); } catch { /* stockage bloqué */ }
     appel('tutoriel_vu').catch(() => { /* sans gravité : le repli local suffit */ });
   }, [me.user.id]);
-  // Essai terminé : seul l'abonnement (et le compte) reste accessible, le menu le dit.
-  const essaiFini = Boolean(me.essai?.termine);
+  // Essai ou Stage terminé (agents en sommeil) : seul l'abonnement (et le compte) reste accessible, le menu le dit.
+  const essaiFini = Boolean(me.essai?.termine || me.stage?.termine);
   const { pathname } = useLocation();
   const courante = sectionDe(pathname)?.id;
   const nouveautes = useNouveautes();
@@ -168,7 +168,7 @@ function Coquille() {
         <>
           <Lien to={`${BASE}/reglages/perimetre`} label="Mon abonnement" icon={Gauge} actif={!pathname.endsWith('/compte')} />
           <Lien to={`${BASE}/reglages/compte`} label="Mon compte" icon={KeyRound} actif={pathname.endsWith('/compte')} />
-          <p className="mt-4 px-3 text-xs text-neutral-500">Vos agents, ressources et contenus vous attendent : ils reviennent dès l'abonnement activé.</p>
+          <p className="mt-4 px-3 text-xs text-neutral-500">Vos agents, ressources et contenus vous attendent : ils reviennent dès le contrat signé.</p>
         </>
       ) : principales.reverse().map((s) => (
         <Lien key={s.id} to={s.to} label={s.label} icon={ICONES[s.id]} actif={courante === s.id}
@@ -231,10 +231,28 @@ function Coquille() {
               <span>Essai gratuit : {me.essai.jours_restants > 1 ? `${me.essai.jours_restants} jours restants` : 'dernier jour'} (jusqu'au {new Date(me.essai.fin).toLocaleDateString('fr-FR')}) · un outil connectable. <span className="underline">Choisir mon abonnement</span></span>
             </NavLink>
           ))}
-          {me.badge_decouverte && !me.badge_decouverte.termine && (
+          {me.stage?.termine && (
+            <div className="mb-6 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-4 text-sm text-orange-900">
+              <p className="font-semibold">Vos 30 jours de stage sont terminés : vos agents sont en sommeil.</p>
+              <p className="mt-1">Vos conversations, documents et réglages sont conservés. Choisissez un contrat ci-dessous pour réveiller vos agents tout de suite.</p>
+            </div>
+          )}
+          {me.stage && !me.stage.termine && (
+            <NavLink to="/studio/reglages/perimetre/contrat" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+              <AlarmClock className="h-5 w-5 shrink-0" />
+              <span>
+                Stage gratuit : {me.stage.jours_restants > 1 ? `${me.stage.jours_restants} jours restants` : 'dernier jour'} (jusqu'au {new Date(me.stage.fin).toLocaleDateString('fr-FR')}).
+                {me.badge_decouverte && !me.badge_decouverte.termine && (me.badge_decouverte.fin
+                  ? ` Votre outil relié reste gratuit ${me.badge_decouverte.jours_restants > 1 ? `encore ${me.badge_decouverte.jours_restants} jours` : "jusqu'à ce soir"}.`
+                  : ' Reliez un de vos outils : il reste gratuit 7 jours.')}
+                {' '}<span className="underline">Voir les contrats</span>
+              </span>
+            </NavLink>
+          )}
+          {!me.stage && me.badge_decouverte && !me.badge_decouverte.termine && me.badge_decouverte.fin && (
             <NavLink to="/studio/reglages/perimetre" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
               <AlarmClock className="h-5 w-5 shrink-0" />
-              <span>Stage : un outil peut être relié gratuitement {me.badge_decouverte.jours_restants > 1 ? `pendant encore ${me.badge_decouverte.jours_restants} jours` : "jusqu'à ce soir"} (jusqu'au {new Date(me.badge_decouverte.fin).toLocaleDateString('fr-FR')}). Ensuite, il faut un contrat pour le garder. <span className="underline">Voir les contrats</span></span>
+              <span>Stage : votre outil relié reste gratuit {me.badge_decouverte.jours_restants > 1 ? `encore ${me.badge_decouverte.jours_restants} jours` : "jusqu'à ce soir"} (jusqu'au {new Date(me.badge_decouverte.fin).toLocaleDateString('fr-FR')}). Ensuite, il faut un contrat pour le garder. <span className="underline">Voir les contrats</span></span>
             </NavLink>
           )}
           {me.workspace.suspendu && (

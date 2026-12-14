@@ -11,7 +11,7 @@ import Confirmation from '../composants/Confirmation';
 import { useStudio } from '../StudioApp';
 import {
   bulletin, CHOIX_STAGE, COMPTEURS, contrat as contratDe, CONTRATS, droits, INTEGRATION_HT, INTERRUPTEURS,
-  normaliser, ACTIONS_PAR_HEURE, type Choix,
+  normaliser, ACTIONS_PAR_HEURE, libelleTemps, type Choix,
 } from '../../../supabase/functions/studio/contrats';
 
 const C = {
@@ -23,7 +23,6 @@ const MONO = { fontFamily: "'IBM Plex Mono', 'JetBrains Mono', monospace" };
 const POLICES = 'https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap';
 
 const euros = (n: number) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-const heures = (h: number) => `${String(Math.round(h * 100) / 100).replace('.', ',')} h`;
 const memeChoix = (a: Choix, b: Choix) => JSON.stringify(normaliser(a)) === JSON.stringify(normaliser(b));
 
 type Perimetre = {
@@ -134,7 +133,7 @@ export default function PageContrat() {
         <div className="flex max-w-[46rem] flex-col gap-2.5">
           <span className="text-xs uppercase tracking-[0.16em]" style={{ ...MONO, color: C.brique }}>Renforcez votre équipe</span>
           <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-extrabold leading-[1.05] tracking-[-0.03em]" style={TITRE}>Choisissez le contrat, ajoutez les avenants.</h1>
-          <p className="m-0 text-lg" style={{ color: C.gris }}>Des agents qui épaulent vos salariés sur les tâches répétitives. Ils commencent en stage, gratuitement : vous ne payez ensuite que les heures de travail et les accès à vos outils dont ils ont vraiment besoin.</p>
+          <p className="m-0 text-lg" style={{ color: C.gris }}>Des agents qui épaulent vos salariés sur les tâches répétitives. Ils commencent par un stage gratuit de 30 jours : vous ne payez ensuite que leurs missions et les accès à vos outils dont ils ont vraiment besoin.</p>
         </div>
 
         {annule && <p className="rounded-xl px-3 py-2 text-sm" style={{ background: C.peche, color: C.brun }}>Paiement annulé : rien n'a été débité. Votre choix est toujours là.</p>}
@@ -245,7 +244,7 @@ export default function PageContrat() {
               <span className="text-xs uppercase tracking-[0.16em]" style={{ ...MONO, color: C.lin }}>Bulletin mensuel</span>
               <span className="text-xl font-bold" style={TITRE}>{cur.nom} · {choix.cdi ? 'CDI annuel' : 'CDD mensuel'}</span>
               <span className="text-sm" style={{ color: C.lin }}>
-                {heures(d.heures)} de travail · {d.connecteurs_max} badge{d.connecteurs_max > 1 ? 's' : ''} d'accès · {d.max_utilisateurs} responsable{d.max_utilisateurs > 1 ? 's' : ''}
+                {libelleTemps(d.heures)} · {d.connecteurs_max} badge{d.connecteurs_max > 1 ? 's' : ''} d'accès · {d.max_utilisateurs} responsable{d.max_utilisateurs > 1 ? 's' : ''}
               </span>
             </div>
             <div className="flex flex-col gap-2.5 px-[22px] py-[18px]">
@@ -288,7 +287,7 @@ export default function PageContrat() {
               ) : <p className="mt-1.5 rounded-none px-3.5 py-3 text-sm" style={{ background: C.fond, color: C.gris }}>Seul le propriétaire de l'espace peut signer le contrat.</p>}
               {erreur && <p className="rounded-none bg-red-50 px-3 py-2 text-sm text-red-700">{erreur}</p>}
               <p className="mt-1 text-xs" style={{ color: C.gris }}>
-                1 heure de travail = {ACTIONS_PAR_HEURE} actions d'agent. Prix hors taxes.
+                1 mission = une demande traitée par un agent ; 1 heure de travail = {ACTIONS_PAR_HEURE} missions. Prix hors taxes.
                 {b.payant && !abonne && ' Paiement par carte sur la page sécurisée de Stripe ; factures et résiliation depuis « Gérer mon abonnement ».'}
                 {p.abonnement?.test && ' (Stripe en mode test.)'}
               </p>

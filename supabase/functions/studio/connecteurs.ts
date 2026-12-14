@@ -18,12 +18,12 @@ import { chargerAcces, cleZernio, filtrer, type Acces } from "./acces.ts";
 import * as contrats from "./contrats.ts";
 
 /**
- * Stage sans badge d'accès utilisable (première semaine passée, aucun contrat) : les connexions
+ * Stage sans badge d'accès utilisable (7 jours de découverte passés, aucun contrat) : les connexions
  * restent en place, mais les agents ne les voient plus et n'ont plus leurs outils (contrats.ts).
  * En cas de doute (lecture impossible), on ne suspend pas.
  */
 export async function connexionsSuspendues(sb: SupabaseClient, wsId: string): Promise<boolean> {
-  const { data } = await sb.from("studio_workspaces").select("contrat, connecteurs_max, created_at").eq("id", wsId).maybeSingle();
+  const { data } = await sb.from("studio_workspaces").select("contrat, connecteurs_max, decouverte_debut").eq("id", wsId).maybeSingle();
   return data ? contrats.connexionsSuspendues(data) : false;
 }
 

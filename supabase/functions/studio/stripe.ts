@@ -285,16 +285,30 @@ export async function modifierContrat(sb: SupabaseClient, wsId: string, choix: c
 /** Modèle d'IA de la qualification Expert (doit figurer dans MODELES_STUDIO d'index.ts). */
 export const MODELE_EXPERT = "anthropic/claude-haiku-5.5";
 
-/** Applique à l'espace les droits d'un contrat : quota d'heures, badges, responsables, casier, Expert. */
-export async function appliquerContrat(sb: SupabaseClient, wsId: string, choix: contrats.Choix) {
+/**
+ * Applique à l'espace les droits d'un contrat : quota de missions, visuels et vidéos, budget IA du
+ * mois, badges, responsables, casier, Expert.
+ * Retour au Stage : la date de fin du Stage déjà posée est gardée (un ancien abonné ou un espace
+ * dont le Stage est fini ne repart pas pour 30 jours gratuits) ; sans date, `finStage` la fixe
+ * (par défaut 30 jours ; « maintenant » à la fin d'un abonnement).
+ */
+export async function appliquerContrat(sb: SupabaseClient, wsId: string, choix: contrats.Choix, o: { finStage?: string } = {}) {
   const d = contrats.droits(choix);
-  const { data: w } = await sb.from("studio_workspaces").select("modele").eq("id", wsId).maybeSingle();
+  // select("*") : lisible avant comme après la migration du 14/12/2026.
+  const { data: w } = await sb.from("studio_workspaces").select("*").eq("id", wsId).maybeSingle();
   // Expert : modèle supérieur, sans écraser un modèle posé à la main depuis le CRM.
   const modele = d.expert ? (w?.modele || MODELE_EXPERT) : (w?.modele === MODELE_EXPERT ? null : w?.modele ?? null);
-  await sb.from("studio_workspaces").update({
+  const base = {
     contrat: choix.contrat, contrat_choix: choix, quota_messages_mois: d.quota_messages_mois, connecteurs_max: d.connecteurs_max,
     max_utilisateurs: d.max_utilisateurs, stockage_go: d.stockage_go, astreinte: d.astreinte, modele,
-  }).eq("id", wsId);
+  };
+  const suite = {
+    quota_images_mois: d.quota_images_mois, quota_videos_mois: d.quota_videos_mois, budget_ia_mois_eur: d.budget_ia_mois_eur,
+    ...(choix.contrat === "stage" && !w?.stage_fin ? { stage_fin: o.finStage ?? contrats.finStage() } : {}),
+  };
+  const { error } = await sb.from("studio_workspaces").update({ ...base, ...suite }).eq("id", wsId);
+  // Colonnes du 14/12/2026 absentes (migration non appliquée) : les droits historiques restent appliqués.
+  if (error) await sb.from("studio_workspaces").update(base).eq("id", wsId);
   // Contrat inférieur : les responsables au-delà de la nouvelle limite sont désactivés (jamais le propriétaire).
   await responsables.ajuster(sb, wsId, d.max_utilisateurs);
 }
@@ -359,7 +373,8 @@ async function enregistrerAbonnement(sb: SupabaseClient, a: Abonnement) {
   if (l.contrat && ["active", "trialing", "past_due"].includes(a.status)) await appliquerContrat(sb, wsId, l.contrat);
   else if (["canceled", "incomplete_expired", "unpaid"].includes(a.status)) {
     const { data: w } = await sb.from("studio_workspaces").select("contrat, stripe_abonnement").eq("id", wsId).maybeSingle();
-    if (w?.contrat && w.stripe_abonnement === a.id) await appliquerContrat(sb, wsId, contrats.CHOIX_STAGE);
+    // Abonnement terminé : retour au Stage, en sommeil tout de suite si le Stage n'avait pas de fin.
+    if (w?.contrat && w.stripe_abonnement === a.id) await appliquerContrat(sb, wsId, contrats.CHOIX_STAGE, { finStage: new Date().toISOString() });
   }
 }
 

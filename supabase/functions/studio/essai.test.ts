@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIONS_APRES_ESSAI, enEssai, essaiTermine, joursRestants } from './essai';
+import { ACTIONS_APRES_ESSAI, enEssai, enSommeil, essaiTermine, etatStage, joursRestants, stageTermine } from './essai';
 import { parametresTaxe, tvaReunion } from './stripe';
 import { titreCgv } from './cgv';
 
@@ -36,5 +36,21 @@ describe('TVA et conditions générales', () => {
   });
   it('affiche un titre de document propre', () => {
     expect(titreCgv('Drive — CGV — Agents virtuels IA — Aissociate SARL (modèle Word)')).toBe('CGV — Agents virtuels IA — Aissociate SARL');
+  });
+});
+
+describe('Stage de 30 jours : mise en sommeil', () => {
+  const maintenant = new Date('2026-12-20T10:00:00Z');
+  it('endort un Stage dont la date de fin est passée, sans abonnement payé', () => {
+    expect(stageTermine({ contrat: 'stage', stage_fin: '2026-12-20T09:00:00Z' }, maintenant)).toBe(true);
+    expect(enSommeil({ contrat: 'stage', stage_fin: '2026-12-20T09:00:00Z' }, maintenant)).toBe(true);
+    expect(stageTermine({ contrat: 'stage', stage_fin: '2026-12-21T09:00:00Z' }, maintenant)).toBe(false);
+    expect(stageTermine({ contrat: 'stage', stage_fin: null }, maintenant)).toBe(false);
+    expect(stageTermine({ contrat: 'stage', stage_fin: '2026-12-01T00:00:00Z', abonnement_statut: 'active' }, maintenant)).toBe(false);
+    expect(stageTermine({ contrat: 'plein', stage_fin: '2026-12-01T00:00:00Z' }, maintenant)).toBe(false);
+  });
+  it("état pour l'écran", () => {
+    expect(etatStage({ contrat: 'stage', stage_fin: '2026-12-25T10:00:00Z' }, maintenant)).toMatchObject({ jours_restants: 5, termine: false });
+    expect(etatStage({ contrat: 'plein', stage_fin: '2026-12-25T10:00:00Z' }, maintenant)).toBeNull();
   });
 });

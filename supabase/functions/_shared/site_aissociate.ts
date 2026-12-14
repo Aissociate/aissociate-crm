@@ -16,7 +16,7 @@ const eur = (n: number) => `${n.toLocaleString("fr-FR", { minimumFractionDigits:
 /** Grille des contrats, montants calculés ici (jamais par le modèle). */
 export const GRILLE_CONTRATS = CONTRATS.map((c) => {
   const cdi = c.prix ? bulletin(normaliser({ contrat: c.id, cdi: true })) : null;
-  return `- ${c.nom} : ${c.prix ? `${eur(c.prix)} HT par mois en CDD` : "gratuit, sans limite de durée"}${cdi ? ` (en CDI annuel : ${eur(cdi.annuel_ht ?? 0)} HT pour l'année, soit ${eur(cdi.mensuel_ht)} par mois)` : ""}. ${c.points.join(" ; ")}.`;
+  return `- ${c.nom} : ${c.prix ? `${eur(c.prix)} HT par mois en CDD` : "gratuit pendant 30 jours, puis agents en sommeil jusqu'au contrat"}${cdi ? ` (en CDI annuel : ${eur(cdi.annuel_ht ?? 0)} HT pour l'année, soit ${eur(cdi.mensuel_ht)} par mois)` : ""}. ${c.points.join(" ; ")}.`;
 }).join("\n");
 export const AVENANTS = [...COMPTEURS, ...INTERRUPTEURS].map((a) => `- ${a.nom} : ${eur(a.prix)} HT ${a.unite}`).join("\n");
 
@@ -32,8 +32,8 @@ export const STUDIO_PRESENTATION = `Une équipe d'agents IA spécialistes, confi
 - Nora, RH et formation : annonces, grilles d'entretien, financements de formation (FAF, OPCO, CPF).
 Chaque agent a des missions cadrées ; hors de son métier, il passe la main au bon collègue. Les agents préparent, le client valide : rien ne part sans son accord. Connecteurs mis en place avec le client : Gmail/Google, Outlook, messagerie SMTP, Facebook, Instagram, LinkedIn, TikTok.`;
 
-export const STUDIO_OFFRE = `- Le nombre d'agents est illimité dans tous les contrats : le client paie le temps de travail (1 heure = 20 actions d'agent) et les badges d'accès à ses outils (1 badge = 1 outil relié : messagerie, agenda, réseau social, logiciel…).
-- Tout commence par le Stage, gratuit, sans carte bancaire et sans limite de durée : le prospect remplit le questionnaire sur ${LIEN_INSCRIPTION_STUDIO}, son espace s'ouvre aussitôt et ses identifiants arrivent par e-mail. Il signe un contrat depuis son espace quand il veut ; rien n'est facturé automatiquement.
+export const STUDIO_OFFRE = `- Le nombre d'agents est illimité dans tous les contrats : le client paie les missions de ses agents (1 mission = une demande traitée ; 1 heure de travail = 20 missions) et les badges d'accès à ses outils (1 badge = 1 outil relié : messagerie, agenda, réseau social, logiciel…).
+- Tout commence par le Stage, gratuit pendant 30 jours et sans carte bancaire : le prospect remplit le questionnaire sur ${LIEN_INSCRIPTION_STUDIO}, son espace s'ouvre aussitôt et ses identifiants arrivent par e-mail. Il signe un contrat depuis son espace quand il veut ; rien n'est facturé automatiquement.
 - Les contrats, à reprendre tels quels (ne recalcule jamais toi-même) :
 ${GRILLE_CONTRATS}
 - CDD = mensuel sans engagement, résiliable à tout moment. CDI = engagement d'un an réglé en une fois, 12 mois pour le prix de 10.

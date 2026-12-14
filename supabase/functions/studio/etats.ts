@@ -94,14 +94,22 @@ export async function refusConnecteurEssai(sb: SupabaseClient, s: Session): Prom
   if (!essai.enEssai(s.ws) && max == null) return null;
   const f = await facturationEspace(sb, s.ws.id);
   if (essai.enEssai(s.ws)) return f.lignes.length >= essai.CONNECTEURS_ESSAI ? essai.MESSAGE_CONNECTEUR : null;
-  if (max == null || f.lignes.length < max) return null;
+  if (max == null || f.lignes.length < max) {
+    // Premier outil relié en Stage : les 7 jours du badge de découverte commencent maintenant.
+    if (contrats.demarreDecouverte(s.ws)) {
+      const debut = new Date().toISOString();
+      await sb.from("studio_workspaces").update({ decouverte_debut: debut }).eq("id", s.ws.id).is("decouverte_debut", null);
+      s.ws.decouverte_debut = debut;
+    }
+    return null;
+  }
   if (max === 0) {
     return s.ws.contrat === "stage" && contrats.finDecouverte(s.ws)
-      ? "Le badge d'accès offert la première semaine de votre Stage a pris fin. Choisissez un contrat ou ajoutez un badge dans « Mon abonnement » pour relier vos outils."
+      ? "Les 7 jours du badge d'accès offert pendant votre Stage sont passés. Choisissez un contrat ou ajoutez un badge dans « Mon abonnement » pour relier vos outils."
       : "Votre contrat Stage ne donne aucun badge d'accès à vos outils. Choisissez un contrat ou ajoutez un badge dans « Mon abonnement ».";
   }
   if (contrats.decouverteEnCours(s.ws) && s.ws.connecteurs_max === 0) {
-    return "Votre Stage offre un seul badge d'accès, pendant la première semaine. Retirez la connexion actuelle, ou choisissez un contrat dans « Mon abonnement ».";
+    return "Votre Stage offre un seul badge d'accès, pendant 7 jours. Retirez la connexion actuelle, ou choisissez un contrat dans « Mon abonnement ».";
   }
   return max === 1
     ? "Votre badge d'accès est utilisé. Retirez la connexion ou ajoutez un badge (avenant) dans « Mon abonnement »."
@@ -214,7 +222,9 @@ export async function construireMe(sb: SupabaseClient, s: Session) {
       ...(eNouv ? {} : { nouveaute_vue: (nouv as { nouveaute_vue?: string | null } | null)?.nouveaute_vue ?? null }),
     },
     essai: essai.enEssai(s.ws) ? { fin: s.ws.essai_fin, jours_restants: essai.joursRestants(s.ws), termine: essai.essaiTermine(s.ws) } : null,
-    // Stage : badge d'accès offert la première semaine (null hors Stage).
+    // Stage de 30 jours : fin et mise en sommeil (null hors Stage).
+    stage: essai.etatStage(s.ws),
+    // Stage : badge d'accès offert 7 jours dès la première connexion d'outil (null hors Stage).
     badge_decouverte: contrats.etatDecouverte(s.ws),
     // autonomie_active : au moins une action part sans validation (le Studio ne promet alors plus « rien sans votre accord »).
     workspace: { ...s.ws, suspendu: etat.suspendu, autonomie_active: autonome },

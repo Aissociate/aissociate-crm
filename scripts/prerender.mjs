@@ -90,7 +90,7 @@ const routes = [
     // L'ancienne accueil « organisme de formation » est sur /formation-ia ; /agents-ia redirige ici (deploy/nginx.conf).
     path: '/',
     title: "Studio IA : votre équipe d'agents IA — stage gratuit, contrats dès 59 €/mois | Aissociate",
-    description: "Sept agents IA spécialistes (assistante, marketing, commercial, SEO, juridique, RH, comptabilité) qui connaissent votre entreprise. Ils commencent en stage gratuit, sans limite de durée ; contrats dès 59 € HT/mois, agents illimités, accompagnement à La Réunion.",
+    description: "Sept agents IA spécialistes (assistante, marketing, commercial, SEO, juridique, RH, comptabilité) qui connaissent votre entreprise. Ils commencent par un stage gratuit de 30 jours ; contrats dès 59 € HT/mois, agents illimités, accompagnement à La Réunion.",
     keywords: 'agent IA PME, agents IA La Réunion, agent IA gratuit, assistant IA entreprise 974, IA marketing réseaux sociaux, automatisation TPE Réunion',
     schemas: [
       {
@@ -102,10 +102,10 @@ const routes = [
         url: `${SITE}/`, inLanguage: 'fr-FR',
         offers: [
           // Mêmes montants que supabase/functions/studio/contrats.ts.
-          { '@type': 'Offer', name: 'Stage gratuit', price: '0', priceCurrency: 'EUR', description: '10 h de travail par mois, un badge d\'accès offert la première semaine, sans limite de durée ni carte bancaire' },
-          { '@type': 'Offer', name: 'Contrat temps partiel', price: '59', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 75 h de travail, 3 badges d\'accès ; sans engagement en CDD, 2 mois offerts en CDI annuel' },
-          { '@type': 'Offer', name: 'Contrat temps plein', price: '149', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 151,67 h de travail, 6 badges, 2 responsables, mode expert et astreinte' },
-          { '@type': 'Offer', name: 'Contrat équipe complète', price: '287', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 201,67 h de travail, 12 badges, 3 responsables, mode expert, astreinte et SAV prioritaire' },
+          { '@type': 'Offer', name: 'Stage gratuit', price: '0', priceCurrency: 'EUR', description: '30 jours gratuits, 200 missions par mois, un badge d\'accès offert 7 jours, sans carte bancaire' },
+          { '@type': 'Offer', name: 'Contrat temps partiel', price: '59', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 1 500 missions (75 h de travail), 3 badges d\'accès ; sans engagement en CDD, 2 mois offerts en CDI annuel' },
+          { '@type': 'Offer', name: 'Contrat temps plein', price: '149', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 3 033 missions (151,67 h de travail), 6 badges, 2 responsables, mode expert et astreinte' },
+          { '@type': 'Offer', name: 'Contrat équipe complète', price: '287', priceCurrency: 'EUR', description: 'Par mois, HT, agents illimités, 4 033 missions (201,67 h de travail), 12 badges, 3 responsables, mode expert, astreinte et SAV prioritaire' },
           { '@type': 'Offer', name: "Parcours d'intégration", price: '490', priceCurrency: 'EUR', description: 'HT, une fois ; une demi-journée avec un formateur, finançable par l\'OPCO' },
         ],
       },

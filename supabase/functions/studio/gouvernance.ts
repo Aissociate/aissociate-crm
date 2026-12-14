@@ -52,18 +52,52 @@ export async function depenseJour(sb: SupabaseClient, wsId: string): Promise<num
   return usd * (Number(cfg.taux_usd_eur) || 0.92);
 }
 
+/** Début du mois à La Réunion (UTC+4), en ISO UTC. */
+export function debutMoisReunion(maintenant = new Date()): string {
+  const local = new Date(maintenant.getTime() + 4 * 3_600_000);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - 4 * 3_600_000).toISOString();
+}
+
+/**
+ * Dépense IA du mois en euros, sommée par la base (fonction studio_depense : pas de limite de
+ * lignes). null si la fonction n'existe pas encore (migration non appliquée) : rien ne bloque.
+ */
+export async function depenseMois(sb: SupabaseClient, wsId: string): Promise<number | null> {
+  const [{ data, error }, cfg] = await Promise.all([
+    sb.rpc("studio_depense", { p_workspace: wsId, p_depuis: debutMoisReunion() }),
+    chargerConfig(sb, ["taux_usd_eur"]),
+  ]);
+  if (error) return null;
+  return (Number(data) || 0) * (Number(cfg.taux_usd_eur) || 0.92);
+}
+
+export const MESSAGE_BUDGET_MOIS = "Le budget IA de votre contrat pour ce mois est atteint : vos agents reprennent le 1er du mois. Pour continuer dès maintenant, ajoutez des heures ou passez à un contrat supérieur dans « Mon abonnement ».";
+
 /** État de gouvernance de l'espace (colonnes absentes = migration non appliquée → rien ne bloque). */
 export async function etatEspace(sb: SupabaseClient, wsId: string) {
   const { data, error } = await sb.from("studio_workspaces")
-    .select("suspendu, suspendu_le, suspendu_par, budget_ia_jour_eur").eq("id", wsId).maybeSingle();
-  if (error || !data) return { suspendu: false, suspendu_le: null, suspendu_par: null, budget_ia_jour_eur: null as number | null };
+    .select("suspendu, suspendu_le, suspendu_par, budget_ia_jour_eur, budget_ia_mois_eur").eq("id", wsId).maybeSingle();
+  if (error || !data) return etatSansBudgetMois(sb, wsId);
   return {
     suspendu: data.suspendu === true, suspendu_le: data.suspendu_le as string | null,
     suspendu_par: data.suspendu_par as string | null, budget_ia_jour_eur: nombreOuNull(data.budget_ia_jour_eur),
+    budget_ia_mois_eur: nombreOuNull(data.budget_ia_mois_eur),
   };
 }
 
-/** Refus motivé si l'espace est suspendu ou a atteint son plafond du jour ; null sinon. */
+/** Lecture sans la colonne budget_ia_mois_eur (migration du 14/12/2026 non appliquée). */
+async function etatSansBudgetMois(sb: SupabaseClient, wsId: string) {
+  const { data, error } = await sb.from("studio_workspaces")
+    .select("suspendu, suspendu_le, suspendu_par, budget_ia_jour_eur").eq("id", wsId).maybeSingle();
+  if (error || !data) return { suspendu: false, suspendu_le: null, suspendu_par: null, budget_ia_jour_eur: null as number | null, budget_ia_mois_eur: null as number | null };
+  return {
+    suspendu: data.suspendu === true, suspendu_le: data.suspendu_le as string | null,
+    suspendu_par: data.suspendu_par as string | null, budget_ia_jour_eur: nombreOuNull(data.budget_ia_jour_eur),
+    budget_ia_mois_eur: null as number | null,
+  };
+}
+
+/** Refus motivé si l'espace est suspendu ou a atteint son plafond du jour ou du mois ; null sinon. */
 export async function garde(sb: SupabaseClient, wsId: string): Promise<{ message: string; statut: number } | null> {
   const e = await etatEspace(sb, wsId);
   if (e.suspendu) {
@@ -71,6 +105,10 @@ export async function garde(sb: SupabaseClient, wsId: string): Promise<{ message
   }
   if (e.budget_ia_jour_eur != null && (await depenseJour(sb, wsId)) >= e.budget_ia_jour_eur) {
     return { statut: 429, message: "Le plafond de dépense IA du jour est atteint : les agents reprennent demain. Contactez Aissociate pour le relever." };
+  }
+  if (e.budget_ia_mois_eur != null) {
+    const mois = await depenseMois(sb, wsId);
+    if (mois != null && mois >= e.budget_ia_mois_eur) return { statut: 402, message: MESSAGE_BUDGET_MOIS };
   }
   return null;
 }
@@ -87,9 +125,36 @@ export type ModeControle = { courriel: (m: { a: string; objet: string; html: str
 /** Demandes acceptées par adresse IP et par 24 h (un essai ouvre un espace et envoie un e-mail : pas d'envoi en rafale). */
 export const DEMANDES_PAR_IP_JOUR = 3;
 
+/** Espaces gratuits ouverts automatiquement par 24 h, tous visiteurs confondus (réglage `inscriptions_max_jour`). */
+export const INSCRIPTIONS_MAX_JOUR = 50;
+
+/** Clé publique du captcha Cloudflare Turnstile, si le captcha est activé (secrets TURNSTILE_*). */
+export const captchaCleSite = (): string | null =>
+  Deno.env.get("TURNSTILE_SECRET") && Deno.env.get("TURNSTILE_SITE_KEY") ? String(Deno.env.get("TURNSTILE_SITE_KEY")) : null;
+
+/** Vérifie le jeton Turnstile auprès de Cloudflare ; true si le captcha n'est pas activé. */
+async function captchaValide(jeton: unknown, ip: string | null): Promise<boolean> {
+  const secret = Deno.env.get("TURNSTILE_SECRET");
+  if (!secret || !captchaCleSite()) return true;
+  if (typeof jeton !== "string" || !jeton || jeton.length > 2048) return false;
+  try {
+    const f = new URLSearchParams({ secret, response: jeton, ...(ip ? { remoteip: ip } : {}) });
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: f, signal: AbortSignal.timeout(10_000) });
+    const j = await r.json().catch(() => ({}));
+    return j?.success === true;
+  } catch (e) {
+    // Cloudflare injoignable : on laisse passer (les autres limites restent), plutôt que de bloquer les inscriptions.
+    console.error("[studio] captcha :", e instanceof Error ? e.message : String(e));
+    return true;
+  }
+}
+
 export async function soumettreOnboarding(sb: SupabaseClient, body: Record<string, unknown>, origine: string, site = "", controle?: ModeControle, ip: string | null = null): Promise<ResultatOnboarding | { erreur: string; statut: number }> {
   // Champ piège invisible : un robot le remplit, un humain non. Réponse muette.
   if (String(body.site_web_entreprise ?? "").trim()) return { ok: true, id: "" };
+  if (!controle && !(await captchaValide(body.captcha, ip))) {
+    return { erreur: "La vérification anti-robot a échoué. Rechargez la page et réessayez.", statut: 400 };
+  }
   const cfg = await chargerConfig(sb, ["onboarding_ouvert"]);
   if (cfg.onboarding_ouvert === "false") return { erreur: "Les inscriptions sont momentanément fermées. Écrivez-nous à contact@aissociate.re.", statut: 403 };
 
@@ -157,8 +222,19 @@ export async function soumettreOnboarding(sb: SupabaseClient, body: Record<strin
  * le CRM le voit (identifiants_envoyes_le vide) et peut régénérer le mot de passe.
  */
 async function essaiAutomatique(sb: SupabaseClient, demandeId: string, site: string, controle?: ModeControle): Promise<{ essai: boolean; identifiants_envoyes?: boolean; deja_client?: boolean }> {
-  const cfg = await chargerConfig(sb, ["essai_auto", "essai_jours"]);
+  const cfg = await chargerConfig(sb, ["essai_auto", "essai_jours", "inscriptions_max_jour"]);
   if (cfg.essai_auto !== "true" || !site) return { essai: false };
+  // Plafond global : au-delà, la demande reste enregistrée (lead dans le CRM) et l'espace est
+  // ouvert à la main depuis CRM › Studio IA clients › Demandes. Protège contre une vague de robots.
+  if (!controle) {
+    const max = nombreOuNull(cfg.inscriptions_max_jour) ?? INSCRIPTIONS_MAX_JOUR;
+    const { count, error: eMax } = await sb.from("studio_onboarding").select("id", { count: "exact", head: true })
+      .eq("statut", "provisionnee").is("traite_par", null).gte("created_at", new Date(Date.now() - 86_400_000).toISOString());
+    if (!eMax && (count ?? 0) >= max) {
+      console.error(`[studio] plafond de ${max} inscriptions automatiques par 24 h atteint : demande ${demandeId} laissée au CRM`);
+      return { essai: false };
+    }
+  }
   const jours = Math.min(60, Math.max(1, Math.round(Number(cfg.essai_jours) || 7)));
   // Depuis le 23/11/2026 : contrat Stage gratuit, sans limite de durée (contrats.ts), au lieu de l'essai.
   const p = await provisionner(sb, { demande_id: demandeId, offre: "stage" }, null);
@@ -215,13 +291,15 @@ export async function provisionner(sb: SupabaseClient, body: Record<string, unkn
     nom: String(body.nom ?? d.entreprise).trim().slice(0, 120) || d.entreprise,
     offre, secteur: String(reponses.A2 ?? "").slice(0, 120) || null,
     contexte_entreprise: ficheEntreprise(reponses),
+    // Stage : 30 jours puis sommeil, aucun visuel ni vidéo, budget IA du mois plafonné (contrats.ts).
     ...(stage ? {
       contrat: "stage", contrat_choix: contrats.CHOIX_STAGE, connecteurs_max: droitsStage.connecteurs_max,
       max_utilisateurs: droitsStage.max_utilisateurs, stockage_go: droitsStage.stockage_go, astreinte: false,
+      stage_fin: contrats.finStage(), budget_ia_mois_eur: droitsStage.budget_ia_mois_eur,
     } : {}),
     quota_messages_mois: stage ? droitsStage.quota_messages_mois : nombreOuNull(cfg.defaut_quota_messages_mois) ?? 300,
-    quota_images_mois: nombreOuNull(cfg.defaut_quota_images_mois) ?? 30,
-    quota_videos_mois: nombreOuNull(cfg.defaut_quota_videos_mois) ?? 5,
+    quota_images_mois: stage ? droitsStage.quota_images_mois : nombreOuNull(cfg.defaut_quota_images_mois) ?? 30,
+    quota_videos_mois: stage ? droitsStage.quota_videos_mois : nombreOuNull(cfg.defaut_quota_videos_mois) ?? 5,
     budget_ia_jour_eur: nombreOuNull(cfg.defaut_budget_ia_jour_eur),
     abonnement_mensuel: nombreOuNull(body.abonnement_mensuel),
     essai_fin: essaiFin,

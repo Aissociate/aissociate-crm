@@ -5,13 +5,32 @@
 // s'ajoutent à tout moment. CDD = mensuel sans engagement ; CDI = annuel, 2 mois offerts
 // (prix annuel = 10 × le mensuel). Le Stage remplace l'essai gratuit de 7 jours.
 //
+// 14/12/2026 : Stage limité à 30 jours puis mise en sommeil (données gardées), sans visuels ni
+// vidéos ; badge de découverte de 7 jours compté dès la première connexion d'un outil ; budget IA
+// en euros par contrat ; le temps de travail s'affiche en missions (1 h = 20 missions).
+//
 // Fichier PUR (aucune dépendance) : le navigateur l'importe aussi pour calculer le bulletin
 // (src/studio/pages/Contrat.tsx). Changer un montant impose une nouvelle version de clé Stripe
 // (VERSION) : un prix Stripe ne se modifie pas.
 
 export const VERSION = "v4"; // v4 (23/11) : nouveaux prix des avenants ; v3 encore lue
-/** 1 heure de travail = 20 actions d'agent (= 20 demandes au quota du mois). */
+/** 1 heure de travail = 20 missions (= 20 demandes au quota du mois). */
 export const ACTIONS_PAR_HEURE = 20;
+/** Durée du Stage gratuit ; ensuite l'espace est mis en sommeil jusqu'à un contrat payant. */
+export const STAGE_JOURS = 30;
+/** Visuels et vidéos par mois : aucun en Stage, ceux-ci dans tout contrat payant. */
+export const MEDIAS_STAGE = { visuels: 0, videos: 0 };
+export const MEDIAS_CONTRAT = { visuels: 30, videos: 5 };
+/** Budget IA du mois (coût réel des modèles, en euros) : 30 % du prix HT du contrat et de ses avenants. */
+export const PART_BUDGET_IA = 0.3;
+/** Budget IA du mois en Stage, en euros. */
+export const BUDGET_IA_STAGE = 2;
+
+const nombreFr = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 2 }).replace(/\u202f/g, "\u00a0");
+/** Missions par mois pour un temps de travail donné. */
+export const missions = (heures: number) => Math.round(heures * ACTIONS_PAR_HEURE);
+/** « 1 500 missions par mois (75 h de travail) » : la mission d'abord, l'heure en repère. */
+export const libelleTemps = (heures: number) => `${nombreFr(missions(heures))} missions par mois (${nombreFr(heures)} h de travail)`;
 /** CDI : 12 mois pour le prix de 10. */
 export const MOIS_PAYES_CDI = 10;
 export const INTEGRATION_HT = 490;
@@ -24,24 +43,24 @@ export type Contrat = {
 
 export const CONTRATS: Contrat[] = [
   {
-    id: "stage", nom: "Stage", rythme: "Gratuit, sans limite de durée", prix: 0, heures: 10, badges: 0, responsables: 1, go: 1,
-    expert: false, astreinte: false, sav: false, accroche: "Pour découvrir, avec un outil relié la première semaine",
-    points: ["Agents illimités, modèle standard", "10 h de travail par mois", "1 badge d'accès offert la première semaine, aucun ensuite", "1 responsable, casier de 1 Go"],
+    id: "stage", nom: "Stage", rythme: `Gratuit pendant ${STAGE_JOURS} jours`, prix: 0, heures: 10, badges: 0, responsables: 1, go: 1,
+    expert: false, astreinte: false, sav: false, accroche: "Pour découvrir, avec un de vos outils relié 7 jours",
+    points: ["Agents illimités, modèle standard", libelleTemps(10), "1 badge d'accès offert 7 jours, dès votre première connexion d'outil", "Pas de visuels ni de vidéos", "1 responsable, casier de 1 Go"],
   },
   {
     id: "partiel", nom: "Temps partiel", rythme: "Mi-temps", prix: 59, heures: 75, badges: 3, responsables: 1, go: 25,
     expert: false, astreinte: false, sav: false, accroche: "Pour déléguer les tâches répétitives",
-    points: ["75 h de travail par mois", "3 badges d'accès à vos outils", "Formation continue incluse", "1 responsable, casier de 25 Go"],
+    points: [libelleTemps(75), "30 visuels et 5 vidéos par mois", "3 badges d'accès à vos outils", "Formation continue incluse", "1 responsable, casier de 25 Go"],
   },
   {
     id: "plein", nom: "Temps plein", rythme: "35 heures", prix: 149, heures: 151.67, badges: 6, responsables: 2, go: 25,
     expert: true, astreinte: true, sav: false, reco: true, accroche: "Pour piloter l'entreprise au quotidien",
-    points: ["151,67 h de travail par mois", "6 badges d'accès à vos outils", "Qualification Expert et astreinte", "2 responsables, casier de 25 Go"],
+    points: [libelleTemps(151.67), "30 visuels et 5 vidéos par mois", "6 badges d'accès à vos outils", "Qualification Expert et astreinte", "2 responsables, casier de 25 Go"],
   },
   {
     id: "equipe", nom: "Équipe complète", rythme: "Temps plein renforcé", prix: 287, heures: 201.67, badges: 12, responsables: 3, go: 100,
     expert: true, astreinte: true, sav: true, accroche: "Avec un interlocuteur SAV dédié",
-    points: ["151,67 h + 50 h supplémentaires", "12 badges d'accès à vos outils", "Qualification Expert et astreinte", "Accès premium au SAV : un interlocuteur dédié, réponse sous 4 h ouvrée", "3 responsables, archives de 100 Go"],
+    points: [`${libelleTemps(201.67)}, dont 50 h supplémentaires`, "30 visuels et 5 vidéos par mois", "12 badges d'accès à vos outils", "Qualification Expert et astreinte", "Accès premium au SAV : un interlocuteur dédié, réponse sous 4 h ouvrée", "3 responsables, archives de 100 Go"],
   },
 ];
 
@@ -51,7 +70,7 @@ export type Avenant = { id: CompteurId | InterrupteurId; nom: string; descriptio
 
 /** Avenants à quantité. */
 export const COMPTEURS: (Avenant & { id: CompteurId })[] = [
-  { id: "heures", nom: "Heures supplémentaires", description: "Par lot de 20 h, quand vos agents dépassent leur temps de travail", prix: 19.9, unite: "/ lot de 20 h / mois", libelle: "lot d'heures supplémentaires" },
+  { id: "heures", nom: "Heures supplémentaires", description: "Par lot de 20 h (400 missions), quand vos agents dépassent leur temps de travail", prix: 19.9, unite: "/ lot de 20 h / mois", libelle: "lot d'heures supplémentaires" },
   { id: "badges", nom: "Badges d'accès supplémentaires", description: "Un outil de plus ouvert à vos agents : messagerie, agenda, logiciel de caisse…", prix: 9.9, unite: "/ badge / mois", libelle: "badge d'accès" },
   { id: "responsables", nom: "Responsables supplémentaires", description: "Un membre de votre équipe qui donne des consignes aux agents", prix: 14.9, unite: "/ responsable / mois", libelle: "responsable" },
   { id: "archives", nom: "Armoire d'archives", description: "100 Go de plus pour vos documents", prix: 9.9, unite: "/ 100 Go / mois", libelle: "armoire d'archives" },
@@ -111,13 +130,28 @@ export function bulletin(ch: Choix) {
   return { lignes, brut_ht: brut, remise_cdi_ht: remise, mensuel_ht: mensuel, annuel_ht: ch.cdi ? arrondi(brut * MOIS_PAYES_CDI) : null, payant: brut > 0 };
 }
 
+/**
+ * Budget IA du mois en euros : plafond du coût réel des modèles (OpenRouter), pour qu'un usage
+ * intensif (Expert notamment) ne fasse pas passer un contrat à perte. Au-delà, les agents
+ * s'arrêtent jusqu'au mois suivant ou jusqu'à un avenant.
+ */
+export function budgetIaMois(ch: Choix): number {
+  const brut = bulletin(ch).brut_ht;
+  return brut > 0 ? arrondi(brut * PART_BUDGET_IA) : BUDGET_IA_STAGE;
+}
+
 /** Ce que le contrat ouvre réellement dans l'espace (appliqué par le Studio). */
 export function droits(ch: Choix) {
   const c = contrat(ch.contrat);
   const heures = arrondi(c.heures + ch.heures * HEURES_PAR_LOT);
+  const medias = c.prix > 0 ? MEDIAS_CONTRAT : MEDIAS_STAGE;
   return {
     heures,
-    quota_messages_mois: Math.round(heures * ACTIONS_PAR_HEURE),
+    missions: missions(heures),
+    quota_messages_mois: missions(heures),
+    quota_images_mois: medias.visuels,
+    quota_videos_mois: medias.videos,
+    budget_ia_mois_eur: budgetIaMois(ch),
     connecteurs_max: c.badges + ch.badges,
     max_utilisateurs: c.responsables + ch.responsables,
     stockage_go: c.go + ch.archives * GO_PAR_ARMOIRE,
@@ -128,9 +162,10 @@ export function droits(ch: Choix) {
 }
 
 // ─── Badge de découverte du Stage ────────────────────────────────────────────
-// Le Stage n'a aucun badge d'accès, sauf un, offert pendant les 7 jours qui suivent la création
-// de l'espace. Ensuite, sans contrat ni avenant « badge », la connexion reste en place mais les
-// agents ne l'utilisent plus (rien n'est supprimé : un contrat la rend aussitôt).
+// Le Stage n'a aucun badge d'accès, sauf un, offert pendant 7 jours à partir de la première
+// connexion d'un outil (colonne decouverte_debut, posée au premier lien autorisé). Tant
+// qu'aucun outil n'a été relié, le badge attend. Ensuite, sans contrat ni avenant « badge », la
+// connexion reste en place mais les agents ne l'utilisent plus (un contrat la rend aussitôt).
 
 export const BADGE_DECOUVERTE_JOURS = 7;
 export const BADGES_DECOUVERTE = 1;
@@ -140,16 +175,19 @@ export const BADGES_DECOUVERTE = 1;
 export const PROSPECTION = { prix: 15, contacts: 1000, offertsStage: 10 };
 
 /** Ce qu'il faut de l'espace pour compter ses badges (studio_workspaces). */
-export type EspaceBadges = { contrat?: string | null; connecteurs_max?: number | null; created_at?: string | null };
+export type EspaceBadges = { contrat?: string | null; connecteurs_max?: number | null; decouverte_debut?: string | null };
 
-/** Fin du badge de découverte ; null hors Stage ou sans date de création lisible. */
+/** Fin du badge de découverte ; null hors Stage ou tant qu'aucun outil n'a été relié. */
 export function finDecouverte(ws: EspaceBadges): Date | null {
-  if (ws.contrat !== "stage" || !ws.created_at) return null;
-  const debut = new Date(ws.created_at).getTime();
+  if (ws.contrat !== "stage" || !ws.decouverte_debut) return null;
+  const debut = new Date(ws.decouverte_debut).getTime();
   return Number.isFinite(debut) ? new Date(debut + BADGE_DECOUVERTE_JOURS * 86_400_000) : null;
 }
 
+/** Badge de découverte utilisable : pas encore commencé, ou dans ses 7 jours. */
 export function decouverteEnCours(ws: EspaceBadges, maintenant = new Date()): boolean {
+  if (ws.contrat !== "stage") return false;
+  if (!ws.decouverte_debut) return true;
   const fin = finDecouverte(ws);
   return fin !== null && maintenant < fin;
 }
@@ -165,13 +203,24 @@ export function connexionsSuspendues(ws: EspaceBadges, maintenant = new Date()):
   return ws.contrat === "stage" && badgesEffectifs(ws, maintenant) === 0;
 }
 
-/** État du badge de découverte pour l'écran ; null hors Stage. */
-export function etatDecouverte(ws: EspaceBadges, maintenant = new Date()) {
-  const fin = finDecouverte(ws);
-  if (!fin) return null;
-  const reste = fin.getTime() - maintenant.getTime();
-  return { fin: fin.toISOString(), jours_restants: Math.max(0, Math.ceil(reste / 86_400_000)), termine: reste <= 0 };
+/** Le premier lien autorisé doit-il démarrer les 7 jours du badge de découverte ? */
+export function demarreDecouverte(ws: EspaceBadges): boolean {
+  return ws.contrat === "stage" && !ws.decouverte_debut;
 }
+
+/** État du badge de découverte pour l'écran ; null hors Stage. `fin` null : pas encore commencé. */
+export function etatDecouverte(ws: EspaceBadges, maintenant = new Date()) {
+  if (ws.contrat !== "stage") return null;
+  const fin = finDecouverte(ws);
+  if (!fin) return { fin: null, jours_restants: BADGE_DECOUVERTE_JOURS, termine: false, commence: false };
+  const reste = fin.getTime() - maintenant.getTime();
+  return { fin: fin.toISOString(), jours_restants: Math.max(0, Math.ceil(reste / 86_400_000)), termine: reste <= 0, commence: true };
+}
+
+// ─── Durée du Stage ──────────────────────────────────────────────────────────
+
+/** Fin du Stage d'un espace créé maintenant. */
+export const finStage = (depuis = new Date()) => new Date(depuis.getTime() + STAGE_JOURS * 86_400_000).toISOString();
 
 // ─── Stripe ──────────────────────────────────────────────────────────────────
 

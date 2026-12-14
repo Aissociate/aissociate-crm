@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { articles, badgesEffectifs, bulletin, CHOIX_STAGE, choixDepuisArticles, clePrix, connexionsSuspendues, droits, enTrop, etatDecouverte, normaliser, type Responsable } from './contrats';
+import {
+  articles, badgesEffectifs, budgetIaMois, BUDGET_IA_STAGE, bulletin, CHOIX_STAGE, choixDepuisArticles, clePrix, connexionsSuspendues,
+  demarreDecouverte, droits, enTrop, etatDecouverte, finStage, libelleTemps, missions, normaliser, STAGE_JOURS, type Responsable,
+} from './contrats';
 
 describe('badge de découverte du Stage', () => {
-  const cree = '2026-11-20T08:00:00Z';
-  const j = (n: number) => new Date(Date.parse(cree) + n * 86_400_000);
-  const stage = { contrat: 'stage', connecteurs_max: 0, created_at: cree };
+  const relie = '2026-11-20T08:00:00Z';
+  const j = (n: number) => new Date(Date.parse(relie) + n * 86_400_000);
+  const stage = { contrat: 'stage', connecteurs_max: 0, decouverte_debut: relie };
 
-  it('un badge pendant 7 jours, aucun ensuite', () => {
+  it('un badge pendant 7 jours après le premier outil relié, aucun ensuite', () => {
     expect(badgesEffectifs(stage, j(0))).toBe(1);
     expect(badgesEffectifs(stage, j(6.9))).toBe(1);
     expect(badgesEffectifs(stage, j(7))).toBe(0);
@@ -14,7 +17,16 @@ describe('badge de découverte du Stage', () => {
     expect(connexionsSuspendues(stage, j(8))).toBe(true);
   });
 
-  it("s'ajoute à un badge acheté en avenant, qui reste après la semaine", () => {
+  it("attend le premier outil : le badge reste disponible tant que rien n'est relié", () => {
+    const neuf = { contrat: 'stage', connecteurs_max: 0, decouverte_debut: null };
+    expect(badgesEffectifs(neuf, j(40))).toBe(1);
+    expect(connexionsSuspendues(neuf, j(40))).toBe(false);
+    expect(demarreDecouverte(neuf)).toBe(true);
+    expect(demarreDecouverte(stage)).toBe(false);
+    expect(etatDecouverte(neuf, j(1))).toMatchObject({ fin: null, commence: false, termine: false, jours_restants: 7 });
+  });
+
+  it("s'ajoute à un badge acheté en avenant, qui reste après les 7 jours", () => {
     const avecAvenant = { ...stage, connecteurs_max: 1 };
     expect(badgesEffectifs(avecAvenant, j(1))).toBe(2);
     expect(badgesEffectifs(avecAvenant, j(30))).toBe(1);
@@ -22,18 +34,50 @@ describe('badge de découverte du Stage', () => {
   });
 
   it('ne concerne que le Stage', () => {
-    const plein = { contrat: 'plein', connecteurs_max: 6, created_at: cree };
+    const plein = { contrat: 'plein', connecteurs_max: 6, decouverte_debut: null };
     expect(badgesEffectifs(plein, j(1))).toBe(6);
-    expect(connexionsSuspendues({ contrat: 'plein', connecteurs_max: 0, created_at: cree }, j(30))).toBe(false);
-    expect(badgesEffectifs({ contrat: null, connecteurs_max: null, created_at: cree }, j(1))).toBeNull();
+    expect(connexionsSuspendues({ contrat: 'plein', connecteurs_max: 0, decouverte_debut: relie }, j(30))).toBe(false);
+    expect(badgesEffectifs({ contrat: null, connecteurs_max: null }, j(1))).toBeNull();
     expect(etatDecouverte(plein, j(1))).toBeNull();
+    expect(demarreDecouverte(plein)).toBe(false);
   });
 
   it("état pour l'écran : jours restants puis terminé", () => {
-    expect(etatDecouverte(stage, j(0.5))).toMatchObject({ jours_restants: 7, termine: false });
+    expect(etatDecouverte(stage, j(0.5))).toMatchObject({ jours_restants: 7, termine: false, commence: true });
     expect(etatDecouverte(stage, j(6.5))).toMatchObject({ jours_restants: 1, termine: false });
     expect(etatDecouverte(stage, j(7))).toMatchObject({ jours_restants: 0, termine: true });
-    expect(etatDecouverte({ ...stage, created_at: null }, j(1))).toBeNull();
+  });
+});
+
+describe('Stage, médias, budget et missions (14/12/2026)', () => {
+  it('Stage : 200 missions, aucun visuel ni vidéo, budget de 2 €', () => {
+    const d = droits(CHOIX_STAGE);
+    expect(d.missions).toBe(200);
+    expect(d.quota_messages_mois).toBe(200);
+    expect([d.quota_images_mois, d.quota_videos_mois]).toEqual([0, 0]);
+    expect(d.budget_ia_mois_eur).toBe(BUDGET_IA_STAGE);
+  });
+
+  it('contrat payant : visuels et vidéos, budget = 30 % du prix HT avenants compris', () => {
+    const plein = droits(normaliser({ contrat: 'plein' }));
+    expect([plein.quota_images_mois, plein.quota_videos_mois]).toEqual([30, 5]);
+    expect(plein.budget_ia_mois_eur).toBe(44.7);
+    expect(budgetIaMois(normaliser({ contrat: 'partiel', heures: 1 }))).toBe(23.67); // (59 + 19,90) × 30 %
+    // CDI : le budget suit le prix mensuel avant remise (le service rendu est le même).
+    expect(budgetIaMois(normaliser({ contrat: 'plein', cdi: true }))).toBe(44.7);
+  });
+
+  it('le temps se lit en missions, l\'heure en repère', () => {
+    expect(missions(75)).toBe(1500);
+    expect(missions(151.67)).toBe(3033);
+    expect(libelleTemps(75)).toBe('1\u00a0500 missions par mois (75 h de travail)');
+    expect(libelleTemps(10)).toBe('200 missions par mois (10 h de travail)');
+  });
+
+  it('Stage : 30 jours', () => {
+    const d = new Date('2026-12-14T10:00:00Z');
+    expect(finStage(d)).toBe('2027-01-13T10:00:00.000Z');
+    expect(STAGE_JOURS).toBe(30);
   });
 });
 
