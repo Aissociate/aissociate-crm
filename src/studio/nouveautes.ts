@@ -23,6 +23,17 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-lea-equipe-complete',
+    date: '2026-12-14',
+    titre: 'Léa fait travailler toute l\'équipe utile sur vos demandes complexes',
+    texte: [
+      "Quand vous confiez à Léa une demande qui touche plusieurs métiers (lancer une offre, préparer un recrutement, monter un projet…), elle commence par repérer tous les agents concernés, au lieu d'en solliciter un seul.",
+      "Chacun reçoit ensuite un briefing personnalisé sur sa partie, et ils travaillent en même temps ; celui qui a besoin du travail d'un collègue (le référencement après le texte du marketing, par exemple) le reçoit automatiquement. Vous voyez pendant la réflexion qui Léa a mobilisé.",
+      "Léa relit l'ensemble, fait corriger ce qui ne va pas ou se contredit, puis vous rend une seule réponse assemblée. Une demande simple continue de n'occuper qu'un agent.",
+    ],
+    lien: { to: '/studio', label: 'Écrire à Léa' },
+  },
+  {
     id: '2026-12-premiere-mission',
     date: '2026-12-14',
     titre: 'Une première mission prête à lancer, dès votre arrivée',

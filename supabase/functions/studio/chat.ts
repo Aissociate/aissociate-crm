@@ -369,11 +369,11 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
         type FilMission = { messages: Record<string, unknown>[]; outils: Awaited<ReturnType<typeof outilsEspace>> | null; appels: number; sansRaisonnement?: boolean };
         const fils = new Map<string, FilMission>();
         let nbMissions = 0;
-        const confier = async (argsJson: string): Promise<{ resultat: string; libelle: string }> => {
-          let a: Record<string, unknown> = {};
-          try { a = JSON.parse(argsJson || "{}"); } catch { /* arguments illisibles */ }
-          const collegue = agents.find((x) => x.id === String(a.agent_id ?? "") && x.id !== agent.id);
-          let consigne = String(a.consigne ?? "").trim().slice(0, 12_000);
+        type RenduMission = { resultat: string; libelle: string; texte?: string };
+        /** Une mission : `prealables` = travail déjà rendu par les spécialistes dont elle dépend. */
+        const confierUne = async (a: equipe.MissionDemandee, prealables: string): Promise<RenduMission> => {
+          const collegue = agents.find((x) => x.id === a.agent_id && x.id !== agent.id);
+          let consigne = a.consigne.slice(0, 12_000);
           // Super-pouvoir du spécialiste activé par Léa : sa consigne détaillée (gabarit) cadre la mission.
           const sp = collegue && a.pouvoir ? (collegue.super_pouvoirs ?? []).find((p) => p.id === String(a.pouvoir)) : undefined;
           if (collegue && a.pouvoir && !sp) return { resultat: `${collegue.prenom} n'a pas de super-pouvoir « ${String(a.pouvoir)} ».`, libelle: "Super-pouvoir inconnu" };
@@ -387,7 +387,8 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
             emit("outil", { libelle: `${collegue.prenom} (${collegue.metier}) travaille…` });
             const r = await creerMedia(collegue, JSON.stringify({ pouvoir: sp.id, valeurs }));
             if (mediasProduits.length && r.libelle.endsWith("lancée")) aides.push(`${collegue.prenom} (${collegue.metier})`);
-            return { resultat: r.resultat, libelle: `${collegue.prenom} : ${r.libelle}` };
+            // Un média lancé compte comme travail rendu : sa référence passe au spécialiste qui en dépend (ex. le post).
+            return { resultat: r.resultat, libelle: `${collegue.prenom} : ${r.libelle}`, texte: r.libelle.endsWith("lancée") ? r.resultat : undefined };
           }
           if (sp) {
             const rendu = pouvoirs.rendrePouvoir(sp, valeurs);
@@ -395,6 +396,7 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
             consigne = `${rendu.question}${consigne ? `\n\nPrécisions de ${agent.prenom} :\n${consigne}` : ""}`;
           }
           nbMissions++;
+          if (prealables) consigne += prealables;
           let fil = fils.get(collegue.id);
           const reprise = Boolean(fil);
           // Première mission : les pièces jointes du client lui sont transmises telles quelles.
@@ -500,8 +502,47 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
             detail: { collegue: collegue.id, prenom: collegue.prenom, conversation: conversationId, question: consigne.slice(0, 300), mission: true, reprise },
           });
           return {
-            resultat: `Travail rendu par ${collegue.prenom} (${collegue.metier})${reprise ? ", version corrigée" : ""} :\n${texte}\n\n(Relis-le avant de répondre au client : complet, exact, cohérent ? Sinon renvoie-le avec tes corrections.)`,
-            libelle: reprise ? `${collegue.prenom} a rendu sa version corrigée` : `${collegue.prenom} a rendu son travail, ${agent.prenom} relit`,
+            resultat: `Travail rendu par ${collegue.prenom} (${collegue.metier})${reprise ? ", version corrigée" : ""} :\n${texte}`,
+            libelle: reprise ? `${collegue.prenom} a rendu sa version corrigée` : `${collegue.prenom} a rendu son travail`,
+            texte,
+          };
+        };
+        /**
+         * confier_mission : Léa mobilise plusieurs spécialistes en un appel. Chaque vague part en
+         * parallèle ; une mission qui dépend d'autres (champ apres) reçoit leur travail.
+         */
+        const confier = async (argsJson: string): Promise<{ resultat: string; libelle: string }> => {
+          let brut: unknown = {};
+          try { brut = JSON.parse(argsJson || "{}"); } catch { /* arguments illisibles */ }
+          const demandes = equipe.lireMissions(brut, collegues.map((c) => c.id));
+          if (!demandes.length) return { resultat: "Aucun spécialiste valide dans missions : donne au moins une mission avec un agent_id de la liste.", libelle: "Mission impossible" };
+          const equipeMobilisee = demandes.map((m) => agents.find((x) => x.id === m.agent_id)!).filter(Boolean);
+          const nouveaux = equipeMobilisee.filter((c) => !fils.has(c.id));
+          if (nouveaux.length > 1 || (nouveaux.length && demandes.length > 1)) emit("outil", { libelle: equipe.libellePlan(agent.prenom, equipeMobilisee) });
+          const rendus = new Map<string, RenduMission>();
+          for (const vague of equipe.vagues(demandes)) {
+            const resultats = await Promise.all(vague.map((m) => {
+              const prealables = equipe.travauxPrealables(m.apres.flatMap((d) => {
+                const r = rendus.get(d);
+                const c = agents.find((x) => x.id === d);
+                return r?.texte && c ? [{ prenom: c.prenom, metier: c.metier, texte: r.texte }] : [];
+              }));
+              return confierUne(m, prealables).catch((e): RenduMission => {
+                if (stop.signal.aborted) throw e;
+                console.error(`[studio] mission ${m.agent_id} : ${e instanceof Error ? e.message : e}`);
+                return { resultat: "Mission interrompue par une erreur. Termine sans cette contribution et dis au client ce qui manque.", libelle: "Mission interrompue" };
+              });
+            }));
+            vague.forEach((m, i) => rendus.set(m.agent_id, resultats[i]));
+          }
+          const blocs = demandes.map((m) => rendus.get(m.agent_id)!.resultat);
+          const reussis = demandes.filter((m) => rendus.get(m.agent_id)?.texte).length;
+          return {
+            resultat: blocs.join("\n\n════════\n\n")
+              + `\n\n(Relis chaque travail avant de répondre : la demande est-elle couverte en entier, exacte, cohérente entre spécialistes ? Sinon renvoie ceux qui doivent corriger, ou mobilise celui qui manque. Puis assemble UNE réponse au client.)`,
+            libelle: demandes.length === 1
+              ? rendus.get(demandes[0].agent_id)!.libelle + (reussis ? `, ${agent.prenom} relit` : "")
+              : `${reussis}/${demandes.length} spécialistes ont rendu leur travail, ${agent.prenom} relit et assemble`,
           };
         };
         // Léa enchaîne missions, relectures et reprises : il lui faut plus de tours qu'à un spécialiste.
@@ -581,7 +622,8 @@ export async function chat(sb: SupabaseClient, s: Session, body: Record<string, 
             // Outil payant (recherche web) : son coût rejoint celui de la réponse.
             if ("usage" in res && res.usage) { total = cumulerUsage(total, res.usage); usageVu = true; }
             if ("document" in res && res.document) emit("document", res.document);
-            messages.push({ role: "tool", tool_call_id: a.id, content: res.resultat.slice(0, 40_000) });
+            // Plusieurs spécialistes dans un même appel : leurs travaux réunis peuvent dépasser 40 000 caractères.
+            messages.push({ role: "tool", tool_call_id: a.id, content: res.resultat.slice(0, a.function.name === equipe.NOM_MISSION ? 90_000 : 40_000) });
           }
           // Séparation lisible entre un éventuel texte d'annonce et la suite.
           if (texteTour.trim()) { answer += "\n\n"; emit("delta", { text: "\n\n" }); }
