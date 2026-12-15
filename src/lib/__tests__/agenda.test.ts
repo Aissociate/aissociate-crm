@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bornes, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '../agenda';
+import { bornes, choixStatuts, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '../agenda';
 
 describe('agenda : heures de La Réunion', () => {
   it('lit et écrit à UTC+4 quel que soit le fuseau du poste', () => {
@@ -19,5 +19,12 @@ describe('agenda : heures de La Réunion', () => {
   it('affiche le motif d\'un événement non réalisé', () => {
     expect(libelleStatut('non_realise', 'client_absent')).toBe('Non réalisé (Client absent)');
     expect(libelleStatut('valide')).toBe('Validé');
+  });
+
+  it('ne propose « Réalisé » qu\'une fois l\'événement commencé, et un motif pour « Non réalisé »', () => {
+    const realise = (debut: string) => choixStatuts(debut, new Date('2026-12-15T10:00:00Z')).find((s) => s.v === 'realise')?.bloque;
+    expect(realise('2026-12-16T05:00:00Z')).toBe('Pas encore commencé');
+    expect(realise('2026-12-15T05:00:00Z')).toBeNull();
+    expect(choixStatuts('2026-12-15T05:00:00Z').filter((s) => 'suite' in s).map((s) => s.v)).toEqual(['non_realise']);
   });
 });
