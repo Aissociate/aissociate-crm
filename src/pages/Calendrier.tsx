@@ -8,7 +8,7 @@ import { fr } from 'date-fns/locale';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User,
-  Phone, Mail, CalendarClock, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw, FolderOpen,
+  Phone, Mail, CalendarClock, CalendarOff, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw, FolderOpen,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,10 +17,13 @@ import { PageHeader, Button, Modal, Field, Spinner } from '@/components/ui';
 import { MODALITES } from '@/lib/constants';
 import { fullName } from '@/lib/utils';
 import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visio';
+import EvenementAgenda from '@/components/EvenementAgenda';
+import { MOTIFS, STATUTS, TYPE_LABELS, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '@/lib/agenda';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import ConversationsContact from '@/components/ConversationsContact';
 import type {
   SessionFormation, SessionParticipant, ParticipantStatut, Formation, Contact, Formateur, ContactAction, Dossier,
+  AgendaEvenement, AgendaLigne, AgendaMotif, AgendaStatut, AgendaType, Profile,
 } from '@/lib/database.types';
 
 const COULEURS = ['#ea6a1e', '#10b981', '#6366f1', '#ef4444', '#0ea5e9', '#a855f7', '#7a6f64'];
@@ -46,23 +49,22 @@ const vueInitiale = (): Vue => {
   try { const v = localStorage.getItem(CLE_VUE); return v === 'semaine' || v === 'jour' ? v : 'mois'; } catch { return 'mois'; }
 };
 
-const toInput = (iso: string | null | undefined) =>
-  iso ? format(parseISO(iso), "yyyy-MM-dd'T'HH:mm") : '';
-
 type Form = {
   id?: string; titre: string; formation_id: string | null; formateur_id: string | null;
   debut: string; fin: string; lieu: string; modalite: string; formateur: string;
   couleur: string; notes: string; lien_visio: string;
+  statut: AgendaStatut; motif: AgendaMotif | '';
 };
 const emptyForm = (day?: Date): Form => ({
   titre: '', formation_id: null, formateur_id: null,
   debut: day ? `${format(day, 'yyyy-MM-dd')}T09:00` : '',
   fin: day ? `${format(day, 'yyyy-MM-dd')}T17:00` : '',
   lieu: '', modalite: 'presentiel', formateur: '', couleur: COULEURS[0], notes: '', lien_visio: '',
+  statut: 'valide', motif: '',
 });
 
 export default function Calendrier() {
-  const { session } = useAuth();
+  const { session, isManager } = useAuth();
   const [searchParams] = useSearchParams();
   // Ouverture sur le mois d'une session via ?date=YYYY-MM-DD (lien depuis la fiche contact).
   const navigate = useNavigate();
@@ -156,6 +158,30 @@ export default function Calendrier() {
     if (error) { alert(error.message); void chargerActions(); }
   };
 
+  // Rendez-vous, réunions et absences. `null` : migration de l'agenda pas encore appliquée.
+  const profils = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
+  const [evenements, setEvenements] = useState<AgendaLigne[] | null>(null);
+  const [evt, setEvt] = useState<{ initial: AgendaEvenement | null; jour: string } | null>(null);
+  const chargerEvenements = useCallback(async () => {
+    const { data, error } = await supabase.rpc('agenda_periode', {
+      p_debut: deReunion(`${debutPeriode}T00:00`), p_fin: deReunion(`${jourPlus(finPeriode, 1)}T00:00`),
+    });
+    // Sessions et actions sont déjà chargées par ailleurs sur cette page.
+    setEvenements(error ? null : (data ?? []).filter((x) => x.source === 'evenement'));
+  }, [debutPeriode, finPeriode]);
+  useEffect(() => { void chargerEvenements(); }, [chargerEvenements]);
+  const evenementsOfDay = (day: Date) => (evenements ?? []).filter((e) =>
+    enReunion(e.debut) <= endOfDay(day) && enReunion(e.fin) > startOfDay(day));
+  const nomsProfils = (ids: string[]) => profils.data.filter((p) => ids.includes(p.id)).map((p) => p.prenom || p.nom).join(', ');
+  const ouvrirEvenement = async (e: AgendaLigne) => {
+    if (!e.visible) return;
+    const { data, error } = await supabase.from('agenda_evenements').select('*').eq('id', e.id).maybeSingle();
+    if (error || !data) { alert(error?.message ?? "Cet événement n'existe plus."); void chargerEvenements(); return; }
+    setEvt({ initial: data, jour: versChamp(data.debut).slice(0, 10) });
+  };
+  const heureEvenement = (e: AgendaLigne, day: Date) =>
+    (e.journee_entiere || !isSameDay(enReunion(e.debut), day) ? '' : format(enReunion(e.debut), 'HH:mm'));
+
   const loadParticipants = useCallback(async (sessionId: string) => {
     const { data } = await supabase.from('session_participants').select('*')
       .eq('session_id', sessionId).order('created_at');
@@ -166,9 +192,10 @@ export default function Calendrier() {
   const openEdit = async (s: SessionFormation) => {
     setForm({
       id: s.id, titre: s.titre, formation_id: s.formation_id, formateur_id: s.formateur_id ?? null,
-      debut: toInput(s.date_debut), fin: toInput(s.date_fin),
+      debut: versChamp(s.date_debut), fin: versChamp(s.date_fin),
       lieu: s.lieu ?? '', modalite: s.modalite, formateur: s.formateur ?? '',
       couleur: s.couleur, notes: s.notes ?? '', lien_visio: s.lien_visio ?? '',
+      statut: s.statut ?? 'valide', motif: s.motif ?? '',
     });
     await loadParticipants(s.id);
     setOpen(true);
@@ -176,16 +203,18 @@ export default function Calendrier() {
 
   const save = async () => {
     if (!form.titre || !form.debut) return;
+    if (form.statut === 'non_realise' && !form.motif) { alert("Indiquez pourquoi la session n'a pas eu lieu."); return; }
     setSaving(true);
     const formateurNom = form.formateur_id
       ? (() => { const f = formateurs.data.find((x) => x.id === form.formateur_id); return f ? fullName(f.prenom, f.nom) : form.formateur; })()
       : form.formateur;
     const payload = {
       titre: form.titre, formation_id: form.formation_id || null, formateur_id: form.formateur_id || null,
-      date_debut: new Date(form.debut).toISOString(),
-      date_fin: form.fin ? new Date(form.fin).toISOString() : null,
+      date_debut: deReunion(form.debut),
+      date_fin: form.fin ? deReunion(form.fin) : null,
       lieu: form.lieu || null, modalite: form.modalite, formateur: formateurNom || null,
       couleur: form.couleur, notes: form.notes || null, lien_visio: form.lien_visio.trim() || null,
+      ...(evenements ? { statut: form.statut, motif: form.statut === 'non_realise' ? form.motif || null : null } : {}),
     };
     if (form.id) {
       const { error } = await supabase.from('sessions_formation').update(payload).eq('id', form.id);
@@ -249,16 +278,16 @@ export default function Calendrier() {
   // seulement son jour de début (ex. session des 4 et 5 août affichée sur 2 jours).
   const sessionsOfDay = (day: Date) =>
     sessions.filter((s) => {
-      const debut = parseISO(s.date_debut);
-      const fin = s.date_fin ? parseISO(s.date_fin) : debut;
+      const debut = enReunion(s.date_debut);
+      const fin = s.date_fin ? enReunion(s.date_fin) : debut;
       const end = fin < debut ? debut : fin;
       return isWithinInterval(day, { start: startOfDay(debut), end: endOfDay(end) });
-    }).sort((a, b) => format(parseISO(a.date_debut), 'HH:mm').localeCompare(format(parseISO(b.date_debut), 'HH:mm')));
+    }).sort((a, b) => format(enReunion(a.date_debut), 'HH:mm').localeCompare(format(enReunion(b.date_debut), 'HH:mm')));
 
   /** « J2/3 » pour une session sur plusieurs jours, sinon l'heure de début. */
   const repere = (s: SessionFormation, day: Date) => {
-    const debut = parseISO(s.date_debut);
-    const fin = s.date_fin ? parseISO(s.date_fin) : debut;
+    const debut = enReunion(s.date_debut);
+    const fin = s.date_fin ? enReunion(s.date_fin) : debut;
     const total = Math.max(0, differenceInCalendarDays(fin, debut)) + 1;
     if (total === 1 || isSameDay(day, debut)) return format(debut, 'HH:mm');
     return `J${differenceInCalendarDays(day, debut) + 1}/${total}`;
@@ -292,11 +321,31 @@ export default function Calendrier() {
     );
   };
 
-  /** Sessions puis actions du jour, mêlées par heure (sans heure : en fin de journée). */
+  const pastilleEvenement = (e: AgendaLigne, day: Date) => {
+    const Icone = e.famille === 'personnel' ? CalendarOff : e.canal === 'visio' ? Video : CalendarClock;
+    const qui = nomsProfils(e.profils);
+    const ton = e.famille === 'personnel'
+      ? 'border-neutral-500/50 bg-neutral-500/10 text-fg'
+      : 'border-violet-500/50 bg-violet-500/10 text-violet-700 dark:text-violet-300';
+    const etat = e.statut === 'envisage' ? 'border-dashed opacity-80' : e.statut === 'non_realise' ? 'line-through opacity-60' : '';
+    return (
+      <button
+        key={e.id} onClick={() => void ouvrirEvenement(e)} disabled={!e.visible}
+        className={`flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-xs ${ton} ${etat}`}
+        title={[qui, e.type && TYPE_LABELS[e.type as AgendaType], e.titre, e.contact_nom, libelleStatut(e.statut, e.motif)].filter(Boolean).join(' — ')}
+      >
+        <Icone className="h-3 w-3 shrink-0" />
+        <span className="truncate">{heureEvenement(e, day)} {qui} · {e.contact_nom ?? e.titre}</span>
+      </button>
+    );
+  };
+
+  /** Sessions, événements puis actions du jour, mêlées par heure (sans heure : en fin de journée). */
   const elementsDuJour = (day: Date) => {
     const cle = (h: string) => h || '99:99';
     return [
-      ...sessionsOfDay(day).map((x) => ({ h: format(parseISO(x.date_debut), 'HH:mm'), el: pastille(x, day) })),
+      ...sessionsOfDay(day).map((x) => ({ h: format(enReunion(x.date_debut), 'HH:mm'), el: pastille(x, day) })),
+      ...evenementsOfDay(day).map((e) => ({ h: heureEvenement(e, day) || '00:00', el: pastilleEvenement(e, day) })),
       ...actionsOfDay(day).map((a) => ({ h: heureAction(a), el: pastilleAction(a) })),
     ].sort((x, y) => cle(x.h).localeCompare(cle(y.h))).map((x) => x.el);
   };
@@ -304,9 +353,9 @@ export default function Calendrier() {
   const pastille = (s: SessionFormation, day: Date) => (
     <button
       key={s.id} onClick={() => openEdit(s)}
-      className="block w-full truncate rounded px-1.5 py-0.5 text-left text-xs font-medium text-white hover:opacity-90"
+      className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-xs font-medium text-white hover:opacity-90 ${s.statut === 'envisage' ? 'opacity-70 outline-dashed outline-1 outline-fg' : s.statut === 'non_realise' ? 'line-through opacity-50' : ''}`}
       style={{ backgroundColor: s.couleur }}
-      title={`${s.titre}${s.lieu ? ` — ${s.lieu}` : ''}`}
+      title={[s.titre, s.lieu, s.statut && libelleStatut(s.statut, s.motif)].filter(Boolean).join(' — ')}
     >
       {repere(s, day)} {s.titre}
     </button>
@@ -315,12 +364,17 @@ export default function Calendrier() {
   return (
     <div>
       <PageHeader
-        title="Calendrier des sessions"
-        subtitle="Planning des sessions de formation et participants — partagé par toute l'équipe"
+        title="Calendrier"
+        subtitle="Sessions de formation, rendez-vous et absences de l'équipe — heures de La Réunion"
         actions={
           <>
             <Button variant="secondary" onClick={() => navigate('/emargement')}><Check className="h-4 w-4" /> Émargement</Button>
             <Button variant="secondary" onClick={() => navigate('/formateurs')}><User className="h-4 w-4" /> Formateurs</Button>
+            {evenements && (
+              <Button variant="secondary" onClick={() => setEvt({ initial: null, jour: format(vue === 'jour' ? month : new Date(), 'yyyy-MM-dd') })}>
+                <CalendarClock className="h-4 w-4" /> Rendez-vous ou absence
+              </Button>
+            )}
             <Button onClick={() => openNew(new Date())}><Plus className="h-4 w-4" /> Nouvelle session</Button>
           </>
         }
@@ -394,7 +448,7 @@ export default function Calendrier() {
             )}
 
             {/* Jour : le détail de chaque session, puis les rendez-vous et relances. */}
-            {vue === 'jour' && (sessionsOfDay(month).length === 0 && actionsOfDay(month).length === 0 ? (
+            {vue === 'jour' && (sessionsOfDay(month).length === 0 && actionsOfDay(month).length === 0 && evenementsOfDay(month).length === 0 ? (
               <div className="rounded-lg border border-dashed border-line py-12 text-center text-sm text-muted" onDoubleClick={() => openNew(month)}>
                 Rien de prévu ce jour-là.
                 <div className="mt-3"><Button variant="secondary" onClick={() => openNew(month)}><Plus className="h-4 w-4" /> Créer une session</Button></div>
@@ -412,8 +466,8 @@ export default function Calendrier() {
                             <span className="w-1.5 shrink-0 rounded-l-lg" style={{ backgroundColor: s.couleur }} />
                             <span className="w-24 shrink-0 py-3 text-sm font-semibold tabular-nums text-fg">
                               {repere(s, month)}
-                              {s.date_fin && isSameDay(parseISO(s.date_fin), month) && (
-                                <span className="block text-xs font-normal text-muted">→ {format(parseISO(s.date_fin), 'HH:mm')}</span>
+                              {s.date_fin && isSameDay(enReunion(s.date_fin), month) && (
+                                <span className="block text-xs font-normal text-muted">→ {format(enReunion(s.date_fin), 'HH:mm')}</span>
                               )}
                             </span>
                             <span className="min-w-0 flex-1 py-3 pr-3">
@@ -426,6 +480,30 @@ export default function Calendrier() {
                                 <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{nbInscrits[s.id] ?? 0} participant(s)</span>
                               </span>
                               {s.notes && <span className="mt-1 block line-clamp-2 text-xs text-muted">{s.notes}</span>}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {evenementsOfDay(month).length > 0 && (
+                  <section>
+                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Agenda ({evenementsOfDay(month).length})</h3>
+                    <ul className="space-y-2">
+                      {evenementsOfDay(month).map((e) => (
+                        <li key={e.id}>
+                          <button onClick={() => void ouvrirEvenement(e)} disabled={!e.visible}
+                            className={`flex w-full items-start gap-3 rounded-lg border border-line p-3 text-left enabled:hover:bg-surface-2 ${e.statut === 'envisage' ? 'border-dashed' : ''} ${e.statut === 'non_realise' ? 'opacity-60' : ''}`}>
+                            <span className="w-28 shrink-0 text-sm font-semibold tabular-nums text-fg">
+                              {e.journee_entiere ? 'Journée' : `${format(enReunion(e.debut), 'HH:mm')} → ${format(enReunion(e.fin), 'HH:mm')}`}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium text-fg">{nomsProfils(e.profils)} · {e.titre}</span>
+                              <span className="mt-0.5 block text-xs text-muted">
+                                {[e.type && TYPE_LABELS[e.type as AgendaType], e.contact_nom, e.lieu, libelleStatut(e.statut, e.motif)].filter(Boolean).join(' · ')}
+                                {e.a_qualifier && e.visible && <strong className="ml-2 text-amber-600">À qualifier</strong>}
+                              </span>
                             </span>
                           </button>
                         </li>
@@ -469,6 +547,14 @@ export default function Calendrier() {
         )}
       </div>
 
+      {evt && session && (
+        <EvenementAgenda
+          key={evt.initial?.id ?? 'nouveau'} initial={evt.initial} jour={evt.jour} moi={session.user.id} isManager={isManager}
+          profils={profils.data} contacts={contacts.data} onClose={() => setEvt(null)}
+          onSaved={() => { setEvt(null); void chargerEvenements(); }}
+        />
+      )}
+
       <Modal
         open={open} onClose={() => setOpen(false)} wide
         title={form.id ? 'Modifier la session' : 'Nouvelle session'}
@@ -496,6 +582,17 @@ export default function Calendrier() {
             <option value="">— Non affecté —</option>
             {formateurs.data.map((f) => <option key={f.id} value={f.id}>{fullName(f.prenom, f.nom)}</option>)}
           </select></Field>
+          {evenements && (
+            <Field label="Statut"><select className="input" value={form.statut} onChange={(e) => set('statut', e.target.value)}>
+              {STATUTS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
+            </select></Field>
+          )}
+          {evenements && form.statut === 'non_realise' && (
+            <Field label="Pourquoi ?" required><select className="input" value={form.motif} onChange={(e) => set('motif', e.target.value)}>
+              <option value="">Choisir…</option>
+              {MOTIFS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+            </select></Field>
+          )}
           <div className="col-span-2">
             <Field label="Visioformation (Jitsi Meet)"
               hint={lienVisio
@@ -605,7 +702,7 @@ export default function Calendrier() {
         {form.id && (
           <div className="mt-4 flex flex-wrap gap-4 text-xs text-muted">
             {form.lieu && <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{form.lieu}</span>}
-            <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{form.debut && format(parseISO(new Date(form.debut).toISOString()), 'dd/MM HH:mm')}</span>
+            <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{form.debut && format(parseISO(form.debut), 'dd/MM HH:mm')}</span>
           </div>
         )}
       </Modal>
