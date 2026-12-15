@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { MessageCircle } from 'lucide-react';
 import SamWidget from '@/site/components/SamWidget';
 import { trackPageView, trackClick } from '@/lib/track';
+import { suivrePagePixel } from '@/lib/pixelMeta';
 
 /**
  * Layout du site vitrine public : rend les pages publiques, le bouton WhatsApp
@@ -22,6 +23,7 @@ export default function SiteFrame() {
     if (lastTracked.current === pathname) return; // évite le double-comptage (StrictMode / re-render)
     lastTracked.current = pathname;
     void trackPageView(pathname);
+    suivrePagePixel(pathname);
   }, [pathname]);
 
   // Ancres inter-pages (ex. /contact -> /#faq) : le routeur SPA ne scrolle pas
