@@ -1,5 +1,6 @@
 // @ts-nocheck
 import LegalLayout, { H2, P, UL } from '../components/LegalLayout';
+import OppositionMesure from '../components/OppositionMesure';
 import { ouvrirGestionCookies } from '@/lib/consentement';
 
 export default function Confidentialite() {
@@ -49,7 +50,8 @@ export default function Confidentialite() {
         </UL>
         <P><strong>Votre choix.</strong> Votre accord ou votre refus est gardé 6 mois dans votre navigateur, puis la question vous est reposée. Vous pouvez changer d'avis à tout moment ici ou par le lien « Gérer les cookies » en bas de page : en cas de retrait, la page se recharge sans le pixel et tout ce qu'il a déposé est supprimé.</P>
         <button type="button" onClick={() => ouvrirGestionCookies()} className="mb-6 bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-neutral-700">Gérer les cookies</button>
-        <P><strong>Mesure d'audience interne.</strong> Nous comptons les pages vues, ainsi que les clics sur le téléphone, WhatsApp et notre assistant Sam, à l'aide d'un identifiant aléatoire enregistré dans votre navigateur. Cette mesure sert à nos statistiques de fréquentation et n'est pas partagée avec Meta.</P>
+        <P><strong>Mesure d'audience interne.</strong> Nous comptons les pages vues, ainsi que les clics sur le téléphone, WhatsApp et notre assistant Sam, à l'aide d'un identifiant aléatoire enregistré dans votre navigateur. Cette mesure sert à nos statistiques de fréquentation et n'est ni partagée, ni recoupée avec les données que vous nous transmettez. L'identifiant est renouvelé au bout de 13 mois au plus et les statistiques sont effacées après 24 mois. Cette mesure ne demande pas votre accord, mais vous pouvez vous y opposer ici, pour ce navigateur :</P>
+        <OppositionMesure />
         <P><strong>Fonctionnement du site.</strong> Votre navigateur garde aussi les informations nécessaires aux services que vous utilisez : session de connexion, conversation avec Sam, brouillons de questionnaires, préférences d'affichage.</P>
       </div>
     </LegalLayout>
