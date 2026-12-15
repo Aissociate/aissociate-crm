@@ -34,6 +34,13 @@ export const libelleStatut = (statut: AgendaStatut, motif?: AgendaMotif | null) 
   return `${STATUTS.find((x) => x.v === statut)?.label ?? statut}${m ? ` (${m})` : ''}`;
 };
 
+/** Statuts proposés dans le calendrier : « Réalisé » attend que l'événement ait commencé. */
+export const choixStatuts = (debut: string, maintenant = new Date()) => STATUTS.map((s) => ({
+  ...s,
+  bloque: s.v === 'realise' && new Date(debut) > maintenant ? 'Pas encore commencé' : null,
+  ...(s.v === 'non_realise' ? { suite: { titre: 'Pourquoi ?', options: MOTIFS } } : {}),
+}));
+
 const DECALAGE_MS = 4 * 3600_000;
 
 /** Instant ISO → Date dont les champs LOCAUX (heure, jour) sont ceux de La Réunion : pour l'affichage seulement. */

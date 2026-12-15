@@ -1,18 +1,78 @@
 import { supabase } from './supabase';
+import { estPagePublique } from './pixelMeta';
 
-const VISITOR_KEY = 'aiv'; // identifiant visiteur anonyme (1st-party)
+/**
+ * Mesure d'audience maison, dispensée de consentement tant qu'elle respecte les
+ * conditions de la CNIL : identifiant de 13 mois au plus, opposition possible,
+ * aucun recoupement avec d'autres données, conservation de 25 mois au plus
+ * (purge rgpd-purge à 24 mois). À garder en tête avant d'y ajouter une donnée.
+ */
 
-/** Identifiant visiteur stable, stocké localement (aucune donnée personnelle). */
+const VISITOR_KEY = 'aiv'; // identifiant visiteur anonyme (1st-party) : { id, date de création }
+const OPPOSITION_KEY = 'aiv_non'; // présent = le visiteur refuse la mesure
+const VIE_MOIS = 13;
+
+/**
+ * Identifiant visiteur, stocké localement. Renouvelé 13 mois après sa création :
+ * la date n'est jamais repoussée par une nouvelle visite. L'ancien format (texte
+ * seul, sans date) a un âge inconnu : il est remplacé aussitôt.
+ */
 function visitorId(): string {
   try {
-    let id = localStorage.getItem(VISITOR_KEY);
-    if (!id) {
-      id = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.round(Math.random() * 1e9)}`);
-      localStorage.setItem(VISITOR_KEY, id);
+    const maintenant = Date.now();
+    let connu: { id?: unknown; date?: unknown } | null = null;
+    try { connu = JSON.parse(localStorage.getItem(VISITOR_KEY) ?? 'null'); } catch { /* ancien format */ }
+    if (typeof connu?.id === 'string' && typeof connu.date === 'number' && connu.date <= maintenant) {
+      const fin = new Date(connu.date);
+      fin.setMonth(fin.getMonth() + VIE_MOIS);
+      if (maintenant < fin.getTime()) return connu.id;
     }
+    const id = crypto.randomUUID?.() ?? `${maintenant}-${Math.round(Math.random() * 1e9)}`;
+    localStorage.setItem(VISITOR_KEY, JSON.stringify({ id, date: maintenant }));
     return id;
   } catch {
     return 'anon';
+  }
+}
+
+// Repli quand le stockage est bloqué : l'opposition vaut pour la page ouverte.
+let oppositionEnMemoire = false;
+
+export function mesureRefusee(): boolean {
+  try {
+    return oppositionEnMemoire || localStorage.getItem(OPPOSITION_KEY) !== null;
+  } catch {
+    return oppositionEnMemoire;
+  }
+}
+
+/** Opposition du visiteur (sans limite de durée) : plus aucun envoi, identifiant effacé. */
+export function refuserMesure(refus: boolean): void {
+  oppositionEnMemoire = refus;
+  try {
+    if (refus) {
+      localStorage.removeItem(VISITOR_KEY);
+      localStorage.removeItem(THROTTLE_KEY);
+      localStorage.setItem(OPPOSITION_KEY, '1');
+    } else {
+      localStorage.removeItem(OPPOSITION_KEY);
+    }
+  } catch { /* stockage bloqué : repli en mémoire */ }
+}
+
+/** Une adresse hors du site public peut contenir un jeton (/espace/…, ou lien mal recopié) : on ne la garde pas. */
+function cheminSansJeton(chemin: string): string {
+  return estPagePublique(chemin) ? chemin : '/page-introuvable';
+}
+
+/** Page de provenance ; pour un écran privé du même site, seule l'origine est gardée. */
+export function provenance(referent: string, origine: string): string | null {
+  if (!referent) return null;
+  try {
+    const url = new URL(referent);
+    return url.origin === origine && !estPagePublique(url.pathname) ? url.origin : referent;
+  } catch {
+    return null;
   }
 }
 
@@ -56,13 +116,14 @@ const lastClick: Record<string, number> = {};
 export async function trackClick(name: string): Promise<void> {
   try {
     if (typeof navigator !== 'undefined' && navigator.webdriver) return;
+    if (mesureRefusee()) return;
     const now = Date.now();
     if (lastClick[name] && now - lastClick[name] < 10_000) return;
     lastClick[name] = now;
     const { error } = await supabase.from('page_views').insert({
       path: `/click/${name}`,
       visitor_id: visitorId(),
-      referrer: window.location.pathname,
+      referrer: cheminSansJeton(window.location.pathname),
     });
     if (error) console.warn('[analytics] clic insert échoué :', error.message);
   } catch (e) {
@@ -70,15 +131,17 @@ export async function trackClick(name: string): Promise<void> {
   }
 }
 
-export async function trackPageView(path: string): Promise<void> {
+export async function trackPageView(chemin: string): Promise<void> {
   try {
+    if (mesureRefusee()) return;
+    const path = cheminSansJeton(chemin);
     // Navigateurs pilotés (crawlers exécutant le JS, tests) : pas des visiteurs.
     if (typeof navigator !== 'undefined' && navigator.webdriver) return;
     if (alreadyCounted(path)) return;
     const { error } = await supabase.from('page_views').insert({
       path,
       visitor_id: visitorId(),
-      referrer: document.referrer || null,
+      referrer: provenance(document.referrer, window.location.origin),
     });
     if (error) console.warn('[analytics] page_views insert échoué :', error.message);
   } catch (e) {

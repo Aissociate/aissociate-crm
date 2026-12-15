@@ -37,9 +37,11 @@ function formInitial(e: AgendaEvenement | null, jour: string, moi: string): Form
 }
 
 /** Création, modification et issue d'un rendez-vous, d'une réunion ou d'une absence. */
-export default function EvenementAgenda({ initial, jour, moi, isManager, profils, contacts, onClose, onSaved }: {
+export default function EvenementAgenda({ initial, reporter = false, jour, moi, isManager, profils, contacts, onClose, onSaved }: {
   /** Événement à modifier ; null = création le `jour` (AAAA-MM-JJ). */
   initial: AgendaEvenement | null;
+  /** Ouvre la fiche prête pour un report : il reste à choisir la nouvelle date. */
+  reporter?: boolean;
   jour: string;
   moi: string;
   isManager: boolean;
@@ -48,7 +50,9 @@ export default function EvenementAgenda({ initial, jour, moi, isManager, profils
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [f, setF] = useState<Form>(() => formInitial(initial, jour, moi));
+  const [f, setF] = useState<Form>(() => ({
+    ...formInitial(initial, jour, moi), ...(reporter ? { statut: 'non_realise', motif: 'reporte' } as const : {}),
+  }));
   const [occupe, setOccupe] = useState(false);
   const set = (v: Partial<Form>) => setF((p) => ({ ...p, ...v }));
 

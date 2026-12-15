@@ -5,6 +5,7 @@ import SupabaseNotice from '@/components/SupabaseNotice';
 import Layout from '@/components/Layout';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import SiteFrame from '@/components/SiteFrame';
+import GardePixel from '@/components/GardePixel';
 
 // ── CRM (back-office, derrière /login) ──
 // Chargé en lazy : le site vitrine public ne doit pas télécharger le bundle du CRM
@@ -88,6 +89,7 @@ export default function App() {
   const { configured } = useAuth();
 
   return (
+    <GardePixel>
     <Suspense fallback={<LazyFallback />}>
     <Routes>
       {/* ── Site vitrine public (layout SiteFrame = AuthProvider du site + bouton Admin) ── */}
@@ -182,5 +184,6 @@ export default function App() {
 
     </Routes>
     </Suspense>
+    </GardePixel>
   );
 }

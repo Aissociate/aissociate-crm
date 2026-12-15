@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type MouseEvent } from 'react';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   addMonths, addWeeks, addDays, isSameMonth, isSameDay, format, parseISO,
@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User,
   Phone, Mail, CalendarClock, CalendarOff, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw, FolderOpen,
+  CircleDashed, Circle, CircleCheck, CircleX,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -18,7 +19,8 @@ import { MODALITES } from '@/lib/constants';
 import { fullName } from '@/lib/utils';
 import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visio';
 import EvenementAgenda from '@/components/EvenementAgenda';
-import { MOTIFS, STATUTS, TYPE_LABELS, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '@/lib/agenda';
+import MenuStatut, { type OptionMenu } from '@/components/MenuStatut';
+import { MOTIFS, STATUTS, TYPE_LABELS, choixStatuts, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '@/lib/agenda';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import ConversationsContact from '@/components/ConversationsContact';
 import type {
@@ -44,6 +46,14 @@ const CLE_ACTIONS = 'calendrier:actions';
 type ActionCal = Pick<ContactAction, 'id' | 'contact_id' | 'date_action' | 'heure_action' | 'type' | 'description' | 'faite'>
   & { contacts: { nom: string; prenom: string | null } | null };
 const ICONE_ACTION: Record<string, typeof Phone> = { appel: Phone, email: Mail, rdv: CalendarClock };
+const ICONE_STATUT: Record<AgendaStatut, typeof Phone> = {
+  envisage: CircleDashed, valide: Circle, realise: CircleCheck, non_realise: CircleX,
+};
+/** Les actions des fiches contacts n'ont que deux états. */
+const STATUTS_ACTION: OptionMenu[] = [{ v: 'a_faire', label: 'À faire' }, { v: 'fait', label: 'Fait' }];
+
+/** Objet du calendrier dont on change le statut. */
+type Cible = { genre: 'session'; o: SessionFormation } | { genre: 'evenement'; o: AgendaLigne } | { genre: 'action'; o: ActionCal };
 const heureAction = (a: ActionCal) => (a.heure_action ? a.heure_action.slice(0, 5) : '');
 const vueInitiale = (): Vue => {
   try { const v = localStorage.getItem(CLE_VUE); return v === 'semaine' || v === 'jour' ? v : 'mois'; } catch { return 'mois'; }
@@ -83,7 +93,7 @@ export default function Calendrier() {
     const parsed = d ? parseISO(d) : null;
     return parsed && !isNaN(parsed.getTime()) ? parsed : new Date();
   });
-  const { data: sessions, loading, refresh } = useCollection<SessionFormation>('sessions_formation', {
+  const { data: sessions, loading, refresh, setData: setSessions } = useCollection<SessionFormation>('sessions_formation', {
     orderBy: { column: 'date_debut' },
   });
   const formations = useCollection<Formation>('formations');
@@ -152,16 +162,16 @@ export default function Calendrier() {
   useEffect(() => { if (voirActions) void chargerActions(); }, [voirActions, chargerActions]);
   const actionsOfDay = (day: Date) => (voirActions ? actions.filter((a) => a.date_action === format(day, 'yyyy-MM-dd')) : []);
   const ouvrirContact = (a: ActionCal) => navigate(`/contacts?id=${a.contact_id}`);
-  const marquerFaite = async (a: ActionCal) => {
-    setActions((prev) => prev.map((x) => (x.id === a.id ? { ...x, faite: true } : x)));
-    const { error } = await supabase.from('contact_actions').update({ faite: true }).eq('id', a.id);
-    if (error) { alert(error.message); void chargerActions(); }
+  const marquerFaite = async (a: ActionCal, faite = true) => {
+    setActions((prev) => prev.map((x) => (x.id === a.id ? { ...x, faite } : x)));
+    const { data, error } = await supabase.from('contact_actions').update({ faite }).eq('id', a.id).select('id');
+    if (error || !data?.length) { alert(`Statut non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`); void chargerActions(); }
   };
 
   // Rendez-vous, réunions et absences. `null` : migration de l'agenda pas encore appliquée.
   const profils = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
   const [evenements, setEvenements] = useState<AgendaLigne[] | null>(null);
-  const [evt, setEvt] = useState<{ initial: AgendaEvenement | null; jour: string } | null>(null);
+  const [evt, setEvt] = useState<{ initial: AgendaEvenement | null; jour: string; reporter?: boolean } | null>(null);
   const chargerEvenements = useCallback(async () => {
     const { data, error } = await supabase.rpc('agenda_periode', {
       p_debut: deReunion(`${debutPeriode}T00:00`), p_fin: deReunion(`${jourPlus(finPeriode, 1)}T00:00`),
@@ -173,11 +183,80 @@ export default function Calendrier() {
   const evenementsOfDay = (day: Date) => (evenements ?? []).filter((e) =>
     enReunion(e.debut) <= endOfDay(day) && enReunion(e.fin) > startOfDay(day));
   const nomsProfils = (ids: string[]) => profils.data.filter((p) => ids.includes(p.id)).map((p) => p.prenom || p.nom).join(', ');
-  const ouvrirEvenement = async (e: AgendaLigne) => {
+  const ouvrirEvenement = async (e: AgendaLigne, reporter = false) => {
     if (!e.visible) return;
     const { data, error } = await supabase.from('agenda_evenements').select('*').eq('id', e.id).maybeSingle();
     if (error || !data) { alert(error?.message ?? "Cet événement n'existe plus."); void chargerEvenements(); return; }
-    setEvt({ initial: data, jour: versChamp(data.debut).slice(0, 10) });
+    setEvt({ initial: data, jour: versChamp(data.debut).slice(0, 10), reporter });
+  };
+
+  // ── Statut changé sur place : pastille de statut, ou clic droit sur l'objet ──
+  const [menu, setMenu] = useState<{ x: number; y: number; cible: Cible } | null>(null);
+  const fermerMenu = useCallback(() => setMenu(null), []);
+  /** Un événement se modifie par son titulaire (premier des profils) ou un responsable ; une session, par un responsable (mêmes règles qu'en base). */
+  const statutModifiable = (c: Cible) => c.genre === 'action'
+    || (c.genre === 'session' ? isManager && c.o.statut !== undefined : c.o.visible && (isManager || c.o.profils[0] === session?.user.id));
+  const ouvrirMenu = (ev: MouseEvent, cible: Cible) => {
+    if (!statutModifiable(cible)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    // Au clavier, le clic n'a pas de coordonnées : on se cale sur le bouton.
+    const r = ev.currentTarget.getBoundingClientRect();
+    setMenu({ x: ev.clientX || r.left, y: ev.clientY || r.bottom, cible });
+  };
+
+  const changerStatut = async (cible: Cible, v: string, sous?: string) => {
+    setMenu(null);
+    if (cible.genre === 'action') {
+      if (cible.o.faite !== (v === 'fait')) await marquerFaite(cible.o, v === 'fait');
+      return;
+    }
+    const statut = v as AgendaStatut;
+    const motif = statut === 'non_realise' ? sous as AgendaMotif : null;
+    const avant = { statut: cible.o.statut, motif: cible.o.motif };
+    if (avant.statut === statut && (avant.motif ?? null) === motif) return;
+    const ouvert = (s?: string) => s === 'envisage' || s === 'valide';
+    const refus = (message?: string) => alert(`Statut non enregistré : ${message ?? "vous n'avez pas les droits sur cet élément."}`);
+    const champs = { statut, motif, motif_detail: null };
+
+    if (cible.genre === 'session') {
+      const id = cible.o.id;
+      const { data, error } = await supabase.from('sessions_formation').update(champs).eq('id', id).select('id');
+      if (error || !data?.length) { refus(error?.message); return; }
+      setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...champs } : s)));
+      return;
+    }
+    const e = cible.o;
+    // Reporter demande une nouvelle date : la fiche s'ouvre, prête à être complétée.
+    if (motif === 'reporte' && ouvert(avant.statut)) { await ouvrirEvenement(e, true); return; }
+    // Rouvrir un événement clos reprend son créneau : il peut avoir été occupé depuis.
+    if (!ouvert(avant.statut) && ouvert(statut)) {
+      const { data, error } = await supabase.rpc('agenda_conflits', { p_profils: e.profils, p_debut: e.debut, p_fin: e.fin, p_sauf: e.id });
+      if (error ? !confirm(`Disponibilités non vérifiées (${error.message}). Continuer quand même ?`)
+        : data?.length && !confirm(`Ce créneau est déjà occupé (${data[0].titre}). Continuer quand même ?`)) return;
+    }
+    const { data, error } = await supabase.from('agenda_evenements').update(champs).eq('id', e.id).select('id');
+    if (error || !data?.length) refus(error?.message);
+    void chargerEvenements();
+  };
+
+  /** Pastille de statut, cliquable quand l'utilisateur peut le changer. */
+  const boutonStatut = (cible: Cible, libelle = false) => {
+    const statut: AgendaStatut = cible.genre === 'action' ? (cible.o.faite ? 'realise' : 'valide') : cible.o.statut ?? 'valide';
+    const texte = cible.genre === 'action' ? (cible.o.faite ? 'Fait' : 'À faire') : libelleStatut(statut, cible.o.motif);
+    const Icone = ICONE_STATUT[statut];
+    if (!statutModifiable(cible)) return libelle
+      ? <span className="shrink-0 self-center text-xs text-muted">{texte}</span>
+      : <Icone className="ml-1 h-3 w-3 shrink-0" aria-label={texte} />;
+    return (
+      <button type="button" onClick={(ev) => ouvrirMenu(ev, cible)} onDoubleClick={(ev) => ev.stopPropagation()}
+        aria-haspopup="menu" aria-label={`Statut : ${texte}. Changer`} title={`${texte} — cliquer pour changer le statut`}
+        className={libelle
+          ? 'inline-flex shrink-0 items-center gap-1.5 self-center rounded-full border border-line px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface-2'
+          : 'shrink-0 rounded p-0.5 hover:bg-black/15 dark:hover:bg-white/20'}>
+        <Icone className={libelle ? 'h-3.5 w-3.5' : 'h-3 w-3'} />{libelle && texte}
+      </button>
+    );
   };
   const heureEvenement = (e: AgendaLigne, day: Date) =>
     (e.journee_entiere || !isSameDay(enReunion(e.debut), day) ? '' : format(enReunion(e.debut), 'HH:mm'));
@@ -310,14 +389,17 @@ export default function Calendrier() {
     const Icone = ICONE_ACTION[a.type] ?? ListTodo;
     const qui = a.contacts ? fullName(a.contacts.prenom, a.contacts.nom) : 'Contact';
     return (
-      <button
-        key={a.id} onClick={() => ouvrirContact(a)}
-        className={`flex w-full items-center gap-1 truncate rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-left text-xs text-sky-700 hover:bg-sky-500/20 dark:text-sky-300 ${a.faite ? 'line-through opacity-60' : ''}`}
-        title={`${a.type} — ${qui} : ${a.description}`}
+      <div
+        key={a.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'action', o: a })}
+        className={`flex w-full items-center rounded border border-sky-500/40 bg-sky-500/10 text-xs text-sky-700 hover:bg-sky-500/20 dark:text-sky-300 ${a.faite ? 'opacity-60' : ''}`}
       >
-        <Icone className="h-3 w-3 shrink-0" />
-        <span className="truncate">{heureAction(a)} {qui}</span>
-      </button>
+        {boutonStatut({ genre: 'action', o: a })}
+        <button type="button" onClick={() => ouvrirContact(a)} title={`${a.type} — ${qui} : ${a.description}`}
+          className={`flex min-w-0 flex-1 items-center gap-1 py-0.5 pl-0.5 pr-1.5 text-left ${a.faite ? 'line-through' : ''}`}>
+          <Icone className="h-3 w-3 shrink-0" />
+          <span className="truncate">{heureAction(a)} {qui}</span>
+        </button>
+      </div>
     );
   };
 
@@ -327,16 +409,20 @@ export default function Calendrier() {
     const ton = e.famille === 'personnel'
       ? 'border-neutral-500/50 bg-neutral-500/10 text-fg'
       : 'border-violet-500/50 bg-violet-500/10 text-violet-700 dark:text-violet-300';
-    const etat = e.statut === 'envisage' ? 'border-dashed opacity-80' : e.statut === 'non_realise' ? 'line-through opacity-60' : '';
+    const etat = e.statut === 'envisage' ? 'border-dashed opacity-80' : e.statut === 'non_realise' ? 'opacity-60' : '';
     return (
+      <div key={e.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'evenement', o: e })}
+        className={`flex w-full items-center rounded border text-xs ${ton} ${etat}`}>
+      {boutonStatut({ genre: 'evenement', o: e })}
       <button
-        key={e.id} onClick={() => void ouvrirEvenement(e)} disabled={!e.visible}
-        className={`flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-xs ${ton} ${etat}`}
+        type="button" onClick={() => void ouvrirEvenement(e)} disabled={!e.visible}
+        className={`flex min-w-0 flex-1 items-center gap-1 py-0.5 pl-0.5 pr-1.5 text-left ${e.statut === 'non_realise' ? 'line-through' : ''}`}
         title={[qui, e.type && TYPE_LABELS[e.type as AgendaType], e.titre, e.contact_nom, libelleStatut(e.statut, e.motif)].filter(Boolean).join(' — ')}
       >
         <Icone className="h-3 w-3 shrink-0" />
         <span className="truncate">{heureEvenement(e, day)} {qui} · {e.contact_nom ?? e.titre}</span>
       </button>
+      </div>
     );
   };
 
@@ -351,14 +437,19 @@ export default function Calendrier() {
   };
 
   const pastille = (s: SessionFormation, day: Date) => (
-    <button
-      key={s.id} onClick={() => openEdit(s)}
-      className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-xs font-medium text-white hover:opacity-90 ${s.statut === 'envisage' ? 'opacity-70 outline-dashed outline-1 outline-fg' : s.statut === 'non_realise' ? 'line-through opacity-50' : ''}`}
+    <div
+      key={s.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'session', o: s })}
+      className={`flex w-full items-center rounded text-xs font-medium text-white hover:opacity-90 ${s.statut === 'envisage' ? 'opacity-70 outline-dashed outline-1 outline-fg' : s.statut === 'non_realise' ? 'opacity-50' : ''}`}
       style={{ backgroundColor: s.couleur }}
-      title={[s.titre, s.lieu, s.statut && libelleStatut(s.statut, s.motif)].filter(Boolean).join(' — ')}
+    >
+      {boutonStatut({ genre: 'session', o: s })}
+      <button type="button" onClick={() => openEdit(s)}
+        className={`min-w-0 flex-1 truncate py-0.5 pl-0.5 pr-1.5 text-left ${s.statut === 'non_realise' ? 'line-through' : ''}`}
+        title={[s.titre, s.lieu, s.statut && libelleStatut(s.statut, s.motif)].filter(Boolean).join(' — ')}
     >
       {repere(s, day)} {s.titre}
-    </button>
+      </button>
+    </div>
   );
 
   return (
@@ -460,9 +551,9 @@ export default function Calendrier() {
                     <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Sessions ({sessionsOfDay(month).length})</h3>
                     <ul className="space-y-2">
                       {sessionsOfDay(month).map((s) => (
-                        <li key={s.id}>
-                          <button onClick={() => openEdit(s)}
-                            className="flex w-full items-stretch gap-3 rounded-lg border border-line bg-surface text-left transition hover:bg-surface-2">
+                        <li key={s.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'session', o: s })}
+                          className={`flex items-stretch gap-2 rounded-lg border border-line bg-surface pr-3 transition hover:bg-surface-2 ${s.statut === 'envisage' ? 'border-dashed' : ''} ${s.statut === 'non_realise' ? 'opacity-60' : ''}`}>
+                          <button onClick={() => openEdit(s)} className="flex min-w-0 flex-1 items-stretch gap-3 text-left">
                             <span className="w-1.5 shrink-0 rounded-l-lg" style={{ backgroundColor: s.couleur }} />
                             <span className="w-24 shrink-0 py-3 text-sm font-semibold tabular-nums text-fg">
                               {repere(s, month)}
@@ -482,6 +573,7 @@ export default function Calendrier() {
                               {s.notes && <span className="mt-1 block line-clamp-2 text-xs text-muted">{s.notes}</span>}
                             </span>
                           </button>
+                          {boutonStatut({ genre: 'session', o: s }, true)}
                         </li>
                       ))}
                     </ul>
@@ -492,20 +584,21 @@ export default function Calendrier() {
                     <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Agenda ({evenementsOfDay(month).length})</h3>
                     <ul className="space-y-2">
                       {evenementsOfDay(month).map((e) => (
-                        <li key={e.id}>
-                          <button onClick={() => void ouvrirEvenement(e)} disabled={!e.visible}
-                            className={`flex w-full items-start gap-3 rounded-lg border border-line p-3 text-left enabled:hover:bg-surface-2 ${e.statut === 'envisage' ? 'border-dashed' : ''} ${e.statut === 'non_realise' ? 'opacity-60' : ''}`}>
+                        <li key={e.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'evenement', o: e })}
+                          className={`flex items-center gap-2 rounded-lg border border-line pr-3 ${e.visible ? 'hover:bg-surface-2' : ''} ${e.statut === 'envisage' ? 'border-dashed' : ''} ${e.statut === 'non_realise' ? 'opacity-60' : ''}`}>
+                          <button onClick={() => void ouvrirEvenement(e)} disabled={!e.visible} className="flex min-w-0 flex-1 items-start gap-3 p-3 text-left">
                             <span className="w-28 shrink-0 text-sm font-semibold tabular-nums text-fg">
                               {e.journee_entiere ? 'Journée' : `${format(enReunion(e.debut), 'HH:mm')} → ${format(enReunion(e.fin), 'HH:mm')}`}
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block font-medium text-fg">{nomsProfils(e.profils)} · {e.titre}</span>
                               <span className="mt-0.5 block text-xs text-muted">
-                                {[e.type && TYPE_LABELS[e.type as AgendaType], e.contact_nom, e.lieu, libelleStatut(e.statut, e.motif)].filter(Boolean).join(' · ')}
+                                {[e.type && TYPE_LABELS[e.type as AgendaType], e.contact_nom, e.lieu].filter(Boolean).join(' · ')}
                                 {e.a_qualifier && e.visible && <strong className="ml-2 text-amber-600">À qualifier</strong>}
                               </span>
                             </span>
                           </button>
+                          {boutonStatut({ genre: 'evenement', o: e }, true)}
                         </li>
                       ))}
                     </ul>
@@ -518,7 +611,7 @@ export default function Calendrier() {
                       {actionsOfDay(month).map((a) => {
                         const Icone = ICONE_ACTION[a.type] ?? ListTodo;
                         return (
-                          <li key={a.id} className={`flex items-start gap-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 ${a.faite ? 'opacity-60' : ''}`}>
+                          <li key={a.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'action', o: a })} className={`flex items-start gap-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 ${a.faite ? 'opacity-60' : ''}`}>
                             <span className="w-14 shrink-0 text-sm font-semibold tabular-nums text-fg">{heureAction(a) || '—'}</span>
                             <Icone className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
                             <button onClick={() => ouvrirContact(a)} className="min-w-0 flex-1 text-left">
@@ -528,11 +621,7 @@ export default function Calendrier() {
                               </span>
                               <span className={`mt-0.5 block line-clamp-2 text-sm text-muted ${a.faite ? 'line-through' : ''}`}>{a.description}</span>
                             </button>
-                            {!a.faite ? (
-                              <Button variant="ghost" onClick={() => void marquerFaite(a)} className="!px-2 !py-1 text-xs" title="Marquer comme fait">
-                                <Check className="h-3.5 w-3.5" /> Fait
-                              </Button>
-                            ) : <span className="text-xs text-muted">Fait</span>}
+                            {boutonStatut({ genre: 'action', o: a }, true)}
                           </li>
                         );
                       })}
@@ -542,14 +631,26 @@ export default function Calendrier() {
               </div>
             ))}
 
-            <p className="mt-2 text-xs text-muted">Astuce : cliquez sur un numéro de jour pour voir la journée ; double-cliquez sur un jour pour créer une session.</p>
+            <p className="mt-2 text-xs text-muted">Astuce : cliquez sur le rond d'un élément (ou faites un clic droit) pour changer son statut ; cliquez sur un numéro de jour pour voir la journée ; double-cliquez sur un jour pour créer une session.</p>
           </>
         )}
       </div>
 
+      {menu && (
+        <MenuStatut
+          key={`${menu.cible.o.id}-${menu.x}-${menu.y}`} x={menu.x} y={menu.y} onClose={fermerMenu}
+          titre={menu.cible.genre === 'action' ? menu.cible.o.description : menu.cible.o.titre}
+          options={menu.cible.genre === 'action' ? STATUTS_ACTION
+            : choixStatuts(menu.cible.genre === 'session' ? menu.cible.o.date_debut : menu.cible.o.debut)}
+          actuel={menu.cible.genre === 'action' ? (menu.cible.o.faite ? 'fait' : 'a_faire') : menu.cible.o.statut ?? 'valide'}
+          sousActuel={menu.cible.genre === 'action' ? null : menu.cible.o.motif}
+          onChoix={(v, sous) => void changerStatut(menu.cible, v, sous)}
+        />
+      )}
+
       {evt && session && (
         <EvenementAgenda
-          key={evt.initial?.id ?? 'nouveau'} initial={evt.initial} jour={evt.jour} moi={session.user.id} isManager={isManager}
+          key={evt.initial?.id ?? 'nouveau'} initial={evt.initial} reporter={evt.reporter} jour={evt.jour} moi={session.user.id} isManager={isManager}
           profils={profils.data} contacts={contacts.data} onClose={() => setEvt(null)}
           onSaved={() => { setEvt(null); void chargerEvenements(); }}
         />

@@ -7,8 +7,8 @@
   Pour enregistrer : ajouter  -v appliquer=1  à la commande psql.
 
   Garde-fous : arrêt complet si une personne n'est pas identifiée avec certitude,
-  ou si une ligne à retirer des sessions porte un participant, un document ou
-  tout autre rattachement. La ligne d'origine est conservée dans `origine`.
+  ou si une ligne à retirer des sessions porte un participant, un document, un
+  émargement signé ou tout autre rattachement (hors demi-journées vides). La ligne d'origine est conservée dans `origine`.
 */
 begin;
 
@@ -52,10 +52,14 @@ begin
     if exists (select 1 from qualiopi_dossier_docs q where q.session_id = r.id and q.fichier_url is not null) then
       raise exception '« % » porte un document Qualiopi : à vérifier à la main.', r.titre;
     end if;
+    -- Demi-journées d'émargement créées par erreur : admises si personne n'y a répondu (gardées dans `origine`).
+    if exists (select 1 from emargement_signatures g join emargement_creneaux c on c.id = g.creneau_id where c.session_id = r.id) then
+      raise exception '« % » porte un émargement signé : à vérifier à la main.', r.titre;
+    end if;
     for fk in select c.conrelid::regclass as tbl, a.attname as col
               from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
               where c.contype = 'f' and c.confrelid = 'public.sessions_formation'::regclass
-                and c.conrelid <> 'public.qualiopi_dossier_docs'::regclass loop
+                and c.conrelid not in ('public.qualiopi_dossier_docs'::regclass, 'public.emargement_creneaux'::regclass) loop
       execute format('select count(*) from %s where %I = $1', fk.tbl, fk.col) into v_nb using r.id;
       if v_nb > 0 then raise exception '« % » : % ligne(s) rattachée(s) dans %.', r.titre, v_nb, fk.tbl; end if;
     end loop;
@@ -64,7 +68,9 @@ begin
     values (r.type, btrim(r.titre),
       coalesce(r.debut at time zone 'Indian/Reunion', r.date_debut),
       coalesce(r.fin at time zone 'Indian/Reunion', r.date_fin, r.date_debut + interval '1 hour'),
-      r.journee, v_qui, r.contact_id, r.lieu, r.lien_visio, r.notes, r.statut, r.ligne, r.created_by);
+      r.journee, v_qui, r.contact_id, r.lieu, r.lien_visio, r.notes, r.statut,
+      r.ligne || coalesce((select jsonb_build_object('emargement_creneaux', jsonb_agg(to_jsonb(c))) from emargement_creneaux c where c.session_id = r.id having count(*) > 0), '{}'),
+      r.created_by);
     delete from sessions_formation where id = r.id;
   end loop;
 end $$;
