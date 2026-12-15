@@ -441,19 +441,22 @@ function Dossiers() {
     return l.length > 0 && l.every((d) => FAITS.includes(d.statut));
   };
 
-  if (sessions.loading) return <div className="flex justify-center py-16"><Spinner /></div>;
-  if (sessions.data.length === 0) return <EmptyState title="Aucune session de formation" message="Créez une session dans le Calendrier : sa checklist Qualiopi est créée et se coche seule à mesure que les documents existent." />;
+  if (sessions.loading || participants.loading || docs.loading) return <div className="flex justify-center py-16"><Spinner /></div>;
+  if (sessions.data.length === 0) return <EmptyState title="Aucune session de formation" message="Créez une session dans le Calendrier et ajoutez-y un participant : sa checklist Qualiopi est alors créée et se coche seule à mesure que les documents existent." />;
 
-  const nbCompletes = sessions.data.filter((s) => complete(s.id)).length;
-  const affichees = sessions.data.filter((s) => vue === 'toutes' || (vue === 'completes') === complete(s.id));
+  // Un dossier n'existe qu'avec un participant ; une pièce déjà produite reste visible.
+  const avecDossier = sessions.data.filter((s) => participants.data.some((p) => p.session_id === s.id)
+    || docs.data.some((d) => d.session_id === s.id && d.fichier_url));
+  const nbCompletes = avecDossier.filter((s) => complete(s.id)).length;
+  const affichees = avecDossier.filter((s) => vue === 'toutes' || (vue === 'completes') === complete(s.id));
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
         {([
-          ['a_completer', 'À compléter', sessions.data.length - nbCompletes],
+          ['a_completer', 'À compléter', avecDossier.length - nbCompletes],
           ['completes', 'Complètes', nbCompletes],
-          ['toutes', 'Toutes', sessions.data.length],
+          ['toutes', 'Toutes', avecDossier.length],
         ] as const).map(([cle, label, n]) => {
           const actif = vue === cle;
           return (
