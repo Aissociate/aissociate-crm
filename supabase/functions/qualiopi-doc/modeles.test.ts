@@ -123,6 +123,16 @@ describe("autres documents", () => {
     expect(texte(m)).toContain("Fait à Saint-Denis, le 3 octobre 2026.");
     expect(texte(m)).toContain("du 1er octobre 2026 au 3 octobre 2026");
   });
+  it("attestation : jours et heures suivis quand l'émargement est complet", () => {
+    const t = texte(modeleDocument("attestation_fin", { ...base, presence: { jours: ["2026-10-01", "2026-10-02"], heures: 10.5 } }));
+    expect(t).toContain("Attestation de formation");
+    expect(t).toContain("Jeudi 1er et vendredi 2 octobre 2026");
+    expect(t).toContain("10,5 heures (d'après les feuilles d'émargement)");
+    expect(t).toContain("du 1er octobre 2026 au 2 octobre 2026, pour une durée de 10,5 heures");
+    // Un seul jour suivi, et aucune heure annoncée sans émargement complet.
+    expect(texte(modeleDocument("attestation_fin", { ...base, presence: { jours: ["2026-10-02"], heures: 7 } }))).toContain("ci-dessus, le 2 octobre 2026, pour");
+    expect(texte(modeleDocument("attestation_fin", base))).not.toContain("Durée suivie");
+  });
   it("certificat de réalisation : heures émargées quand elles existent", () => {
     expect(texte(modeleDocument("certificat_realisation", { ...base, heuresRealisees: 17.5 }))).toContain("17,5 heures (d'après les feuilles d'émargement)");
     expect(texte(modeleDocument("certificat_realisation", base))).not.toContain("Durée réalisée");

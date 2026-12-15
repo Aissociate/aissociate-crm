@@ -20,6 +20,8 @@ import { joursSession, modeleDocument } from "./modeles.ts";
 import { rendreModele } from "./rendu.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { apposerCachet, aUnCachet, chargerCachet, type ImagesCachet } from "../_shared/cachet.ts";
+import { TYPE_ATTESTATION } from "../_shared/attestation.ts";
+import { chargerAttestations } from "../_shared/attestation_donnees.ts";
 import { incorporerLogo, logoDocuments, tailleLogo } from "../_shared/marque.ts";
 
 const corsHeaders = enTetesCors();
@@ -343,7 +345,17 @@ Deno.serve(async (req: Request) => {
       const parCreneau = new Map((creneaux ?? []).map((c) => [String(c.id), Number(c.heures) || 0]));
       heuresRealisees = (sigs ?? []).reduce((t, s) => t + (parCreneau.get(String(s.creneau_id)) ?? 0), 0) || null;
     }
+    // Attestation : session validée au calendrier et terminée. Les dates et heures
+    // de présence n'y figurent que si l'émargement du stagiaire est complet.
+    let presence: { jours: string[]; heures: number } | null = null;
+    if (doc.type_doc === TYPE_ATTESTATION) {
+      const etat = (await chargerAttestations(sb, doc.session_id))?.participants.find((p) => p.id === doc.participant_id)?.etat;
+      if (!etat) return json({ error: "Attestation : stagiaire ou session introuvable." }, 404);
+      if (etat.blocageProduction) return json({ error: `Attestation impossible : ${etat.blocageProduction}.` }, 409);
+      if (!etat.blocageEnvoi) presence = { jours: etat.joursPresent, heures: etat.heuresPresent };
+    }
     const modele = modeleDocument(doc.type_doc, {
+      presence,
       org, session: sessionRow ?? {}, formation,
       participant: participant
         ? { prenom: participant.prenom, nom: participant.nom, civilite: (contact as { civilite?: string } | null)?.civilite ?? null }
@@ -373,7 +385,9 @@ Deno.serve(async (req: Request) => {
 
     // bucket remis à « qualiopi » : la ligne a pu pointer avant vers une pièce d'un autre bucket.
     await sb.from("qualiopi_dossier_docs").update({
-      fichier_url: path, bucket: "qualiopi", statut: "genere", genere_at: new Date().toISOString(),
+      // Revoir une attestation déjà envoyée ne lui fait pas perdre cette mention.
+      fichier_url: path, bucket: "qualiopi", genere_at: new Date().toISOString(),
+      statut: doc.type_doc === TYPE_ATTESTATION && doc.statut === "envoye" ? "envoye" : "genere",
     }).in("id", groupe ? groupeIds : [docId]);
 
     return json({ ok: true, path, bucket: "qualiopi" });

@@ -174,7 +174,7 @@ export const DEFINITION_PRODUIRE = fn("qualiopi_produire",
 
 export const CONSIGNE_PRODUCTION = `- qualiopi_produire fabrique les documents avec les modèles du CRM (convocation, livret d'accueil, convention, programme, devis, attestation de fin, certificat de réalisation, demi-journées d'émargement) et les range aussitôt dans la checklist Qualiopi. Ne rédige jamais toi-même ces documents en texte libre : utilise l'outil.
 - Si un document dépend d'une donnée absente du CRM (pas de devis, pas de plan de formation, stagiaire sans contact), dis précisément quoi créer dans le CRM au lieu d'inventer.
-- Attestation de fin et certificat de réalisation : seulement une fois la session terminée.`;
+- Attestation de fin et certificat de réalisation : seulement une fois la session terminée. L'attestation ne peut être envoyée que si l'émargement du stagiaire est complet : sinon, dis ce qu'il manque.`;
 
 // ─── Envois aux stagiaires (une proposition « à valider » par stagiaire) ────
 export const ENVOIS = {

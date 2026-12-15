@@ -10,6 +10,7 @@ import { journaliserEmail } from "../_shared/journal_email.ts";
 import * as q from "./qualiopi.ts";
 import type { DefinitionOutil } from "./outils.ts";
 import { datesLisibles, joursSession } from "../qualiopi-doc/modeles.ts";
+import { chargerAttestations } from "../_shared/attestation_donnees.ts";
 import { refLivrable } from "./liaison.ts";
 
 export type CtxQualiopi = {
@@ -344,9 +345,15 @@ async function proposerEnvois(ctx: CtxQualiopi, a: Record<string, unknown>): Pro
   const typeDoc = q.typeDocEnvoi(nature), typeLien = q.lienEnvoi(nature);
   const ecartes: string[] = inconnus.map((x) => `${x} : introuvable dans la session`);
   const refs: string[] = [];
+  // Attestation : seulement quand l'émargement du stagiaire est complet (revérifié au « VALIDÉ »).
+  const attestations = nature === "attestation_fin" ? await chargerAttestations(ctx.sb, s.id) : null;
   for (const p of choisis) {
     const nom = q.nomStagiaire(p);
     if (!p.email) { ecartes.push(`${nom} : pas d'adresse e-mail dans le CRM`); continue; }
+    if (nature === "attestation_fin") {
+      const etat = attestations?.participants.find((x) => x.id === p.id)?.etat;
+      if (!etat || etat.blocageEnvoi) { ecartes.push(`${nom} : ${etat?.blocageEnvoi ?? "émargement illisible"}`); continue; }
+    }
     if (attente.has(p.id)) { ecartes.push(`${nom} : proposition déjà en attente (${attente.get(p.id)})`); continue; }
     const pieces: q.PieceCrm[] = [];
     let docId: string | null = null;
@@ -424,6 +431,15 @@ export async function executerEnvoi(sb: SupabaseClient, wsId: string, a: q.Actio
   try {
     const { data: p } = await sb.from("session_participants").select("id").eq("id", a.participant_id).eq("session_id", a.session_id).maybeSingle();
     if (!p) return { ok: false, erreur: `${a.nom} n'est plus inscrit(e) à cette session.` };
+    if (a.nature === "attestation_fin") {
+      const etat = (await chargerAttestations(sb, a.session_id))?.participants.find((x) => x.id === a.participant_id)?.etat;
+      if (!etat || etat.blocageEnvoi) return { ok: false, erreur: `Attestation de ${a.nom} non envoyée : ${etat?.blocageEnvoi ?? "émargement illisible"}.` };
+      // Reproduite maintenant : elle part avec les dates et heures émargées à cet instant.
+      if (a.doc_id) {
+        const pdf = await appelerFonction("qualiopi-doc", { docId: a.doc_id });
+        a = { ...a, pieces: [{ bucket: String(pdf.bucket ?? "qualiopi"), chemin: String(pdf.path), nom: q.nomPieceJointe(q.ENVOIS.attestation_fin.libelle, a.nom) }] };
+      }
+    }
     const org = await organisme(sb);
     const lien = await lienPersonnel(sb, a, org.site);
     const texte = q.avecLien(a.corps, lien?.url ?? null);

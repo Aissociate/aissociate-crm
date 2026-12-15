@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { decrireMetier, definitionsMetier, lireMetier } from "./outils_metier.ts";
 import { lienVisioValide } from "../visio.ts";
-import { decrirePiecesJointes, listerPiecesJointes } from "./pieces_jointes.ts";
+import { decrirePiecesJointes, listerPiecesJointes, NOTE_ATTESTATION } from "./pieces_jointes.ts";
 import { connaissanceSite, SITE, type SujetSite } from "../site_aissociate.ts";
 
 export type Droits = {
@@ -127,7 +127,7 @@ export function buildTools(ctx: Ctx) {
         telephone: { type: "string" }, ville: { type: "string" }, besoin_resume: { type: "string" },
       }, ["nom"]);
     tool("lister_pieces_jointes",
-      "Fichiers joignables à un email : PDF des devis et factures du contact, plans et documents AGEFICE, pièces de ses dossiers, pièces du dossier Qualiopi de ses sessions (convocation, attestation de fin, certificat de réalisation, livret d'accueil), coffre-fort du contact et espace documentaire. Un devis ou document créé par une action validée y figure dès que son PDF existe. Renvoie pour chacun une `cle` à passer dans `pieces_jointes` de proposer_envoi_email.",
+      "Fichiers joignables à un email : PDF des devis et factures du contact, plans et documents AGEFICE, pièces de ses dossiers, pièces du dossier Qualiopi de ses sessions (convocation, certificat de réalisation, livret d'accueil ; l'attestation de formation a son propre envoi : proposer_envoi_attestation), coffre-fort du contact et espace documentaire. Un devis ou document créé par une action validée y figure dès que son PDF existe. Renvoie pour chacun une `cle` à passer dans `pieces_jointes` de proposer_envoi_email.",
       {
         contact_id: { type: "string" }, dossier_id: { type: "string" },
         recherche: { type: "string", description: "Filtre sur le nom du fichier ou son origine (ex. « devis », « programme »)" },
@@ -301,7 +301,7 @@ export async function runReadTool(ctx: Ctx, name: string, a: Record<string, unkn
     case "lister_sessions": {
       const today = new Date().toISOString().slice(0, 10);
       let q = db.from("sessions_formation")
-        .select("id, titre, date_debut, date_fin, lieu, modalite, lien_visio, formateur")
+        .select("id, titre, statut, date_debut, date_fin, lieu, modalite, lien_visio, formateur")
         .order("date_debut", { ascending: true }).limit(100);
       if (a.periode === "a_venir" || !a.periode) q = q.gte("date_debut", today);
       if (a.periode === "passees") q = q.lt("date_debut", today);
@@ -507,7 +507,7 @@ export async function runWriteProposal(ctx: Ctx, name: string, a: Record<string,
   if (name === "proposer_envoi_email" && a.pieces_jointes !== undefined) {
     const { pieces, rejetees } = await decrirePiecesJointes(ctx.db, a.pieces_jointes);
     if (rejetees.length) {
-      return { erreur: `Pièce(s) jointe(s) inconnue(s) : ${rejetees.join(", ")}. Utiliser une clé renvoyée par lister_pieces_jointes.` };
+      return { erreur: `Pièce(s) jointe(s) inconnue(s) : ${rejetees.join(", ")}. Utiliser une clé renvoyée par lister_pieces_jointes.${rejetees.some((c) => c.startsWith("qualiopi:")) ? ` ${NOTE_ATTESTATION}` : ""}` };
     }
     a = { ...a, pieces_jointes: pieces };
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, CalendarPlus, Link2, Check, Send, Loader as Loader2, ShieldCheck, UserCheck, UserPlus, FileDown } from 'lucide-react';
+import { CalendarCheck, CalendarPlus, Link2, Check, Send, Loader as Loader2, ShieldCheck, UserCheck, UserPlus, FileDown, GraduationCap } from 'lucide-react';
+import AttestationsFormation from '@/components/AttestationsFormation';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
 import { journaliserEnvoi } from '@/lib/journalEmail';
@@ -66,6 +67,7 @@ export default function Emargement() {
   const [feuille, setFeuille] = useState<Feuille | null>(null);
   const [ajoutLibre, setAjoutLibre] = useState({ nom: '', prenom: '', email: '' });
   const [attest, setAttest] = useState<Attestation | null>(null);
+  const [attestFormation, setAttestFormation] = useState(false);
   // Adresse d'expédition réelle pour la trace en Messagerie (cf. Positionnement).
   const [smtpFrom, setSmtpFrom] = useState<string | null>(null);
   useEffect(() => {
@@ -375,6 +377,10 @@ export default function Emargement() {
             <FileDown className="h-4 w-4" />
             Attestation de présence
           </Button>
+          <Button variant="secondary" onClick={() => setAttestFormation(true)} disabled={!selected || loading || participants.length === 0}>
+            <GraduationCap className="h-4 w-4" />
+            Attestations de formation
+          </Button>
         </div>
         {selected && (
           <p className="mt-3 text-sm text-muted">
@@ -578,6 +584,11 @@ export default function Emargement() {
           </div>
         )}
       </Modal>
+
+      {attestFormation && selected && (
+        <AttestationsFormation key={selected.id} session={selected} participants={participants}
+          creneaux={creneaux} signatures={signatures} onClose={() => setAttestFormation(false)} />
+      )}
 
       {/* Attestation de présence : période, demi-journées et participants retenus */}
       <Modal

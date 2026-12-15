@@ -13,6 +13,8 @@
 // index.ts garde ainsi la main sur ses propres outils.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { journaliserEmail } from "../journal_email.ts";
+import { blocageSession, jourLocal, messageAttestation, TYPE_ATTESTATION } from "../attestation.ts";
+import { chargerAttestations } from "../attestation_donnees.ts";
 import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from "../visio.ts";
 
 export type DroitsMetier = {
@@ -50,7 +52,7 @@ const fullName = (p: string | null | undefined, n: string | null | undefined) =>
 const DEVIS_STATUTS = ["brouillon", "envoye", "accepte", "refuse", "expire"];
 const FACTURE_STATUTS = ["brouillon", "envoyee", "payee", "annulee"];
 const DEMIS = { matin: "Matin", apres_midi: "Après-midi" } as const;
-const TYPES_DOCUMENT = ["devis_pdf", "facture_pdf", "agefice_demande", "convention", "feuille_emargement", "attestation_assiduite", "convocation"];
+const TYPES_DOCUMENT = ["devis_pdf", "facture_pdf", "agefice_demande", "convention", "feuille_emargement", "attestation_assiduite", "convocation", "attestation_formation"];
 const AGEFICE: Record<string, string> = {
   agefice_demande: "demande", convention: "convention",
   feuille_emargement: "emargement", attestation_assiduite: "attestation",
@@ -98,7 +100,7 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
       { contact_id: { type: "string" }, dossier_id: { type: "string" } });
   }
   if (on("agenda")) {
-    tool("fiche_session", "Détail d'une session : participants inscrits, demi-journées d'émargement, liens d'évaluation.",
+    tool("fiche_session", "Détail d'une session : statut au calendrier (envisage, valide, realise, non_realise), participants inscrits, demi-journées d'émargement, liens d'évaluation, et pour chaque participant si son attestation de formation peut être envoyée (émargement complet) ou le motif qui l'empêche.",
       { session_id: { type: "string" } }, ["session_id"]);
   }
 
@@ -173,13 +175,13 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         objectifs: { type: "string" },
       }, ["contact_id", "formation_id"]);
     tool("proposer_generation_document",
-      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement ; l'attestation d'assiduité et de règlement AGEFICE de fin de parcours (type « attestation_assiduite », à partir du dossier : dossier_id, ou à défaut plan_id) : le modèle officiel de l'AGEFICE rempli depuis les sessions du dossier, l'émargement du stagiaire et la facture — le résultat liste les points à vérifier, à relayer tels quels à l'utilisateur, qui peut tout corriger dans le dossier (étape « Après la formation », « Préparer l'attestation ») ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire.",
+      "Propose de générer un document : PDF d'un devis (devis_id) ou d'une facture (facture_id) ; un document AGEFICE à partir d'un plan (plan_id) : demande préalable, convention, feuille d'émargement ; l'attestation d'assiduité et de règlement AGEFICE de fin de parcours (type « attestation_assiduite », à partir du dossier : dossier_id, ou à défaut plan_id) : le modèle officiel de l'AGEFICE rempli depuis les sessions du dossier, l'émargement du stagiaire et la facture — le résultat liste les points à vérifier, à relayer tels quels à l'utilisateur, qui peut tout corriger dans le dossier (étape « Après la formation », « Préparer l'attestation ») ; ou les convocations d'une session (type « convocation », session_id vu via lister_sessions) : un PDF par stagiaire inscrit (défaut), ou une seule convocation commune listant plusieurs stagiaires avec groupee=true ; contact_ids limite aux stagiaires voulus. Les convocations sont rangées dans le dossier Qualiopi de la session et deviennent joignables à un email : le résultat donne leur clé de pièce jointe (« qualiopi:… »), aussi renvoyée par lister_pieces_jointes pour le contact du stagiaire. Enfin l'attestation de formation des stagiaires (type « attestation_formation », session_id, contact_ids facultatif) : session validée au calendrier et terminée ; elle est rangée dans le dossier Qualiopi et s'envoie avec proposer_envoi_attestation, jamais en pièce jointe d'un autre email. Ne pas la confondre avec l'attestation d'assiduité AGEFICE.",
       {
         type: { type: "string", enum: TYPES_DOCUMENT },
         devis_id: { type: "string" }, facture_id: { type: "string" }, plan_id: { type: "string" },
         dossier_id: { type: "string", description: "Attestation d'assiduité AGEFICE : le dossier du stagiaire (vu via fiche_dossier ou lister_dossiers)" },
-        session_id: { type: "string", description: "Requis pour une convocation" },
-        contact_ids: { type: "array", items: { type: "string" }, description: "Convocation : limiter à ces stagiaires (défaut : tous les inscrits)" },
+        session_id: { type: "string", description: "Requis pour une convocation ou une attestation de formation" },
+        contact_ids: { type: "array", items: { type: "string" }, description: "Convocation ou attestation de formation : limiter à ces stagiaires (défaut : tous les inscrits)" },
         groupee: { type: "boolean", description: "Convocation : true = un seul PDF pour tous les stagiaires retenus ; false (défaut) = un PDF par stagiaire" },
       }, ["type"]);
   }
@@ -216,6 +218,14 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
         session_id: { type: "string" }, date: { type: "string", description: "AAAA-MM-JJ" },
         demi_journees: { type: "array", items: { type: "string", enum: ["matin", "apres_midi"] } },
       }, ["session_id", "date", "demi_journees"]);
+    tool("proposer_envoi_attestation",
+      "Propose d'envoyer par e-mail leur attestation de formation (PDF) à des stagiaires d'une session. Refusé si la session n'est pas validée et terminée, ou si l'émargement d'un stagiaire n'est pas complet : consulter d'abord fiche_session (champ attestation de chaque participant) et ne passer que ceux dont envoi_possible vaut true ; pour les autres, dire à l'utilisateur le motif. Le PDF est produit au moment de l'envoi : inutile de le générer avant. Rien ne part sans validation.",
+      {
+        session_id: { type: "string" },
+        participant_ids: { type: "array", items: { type: "string" }, description: "Champ id des participants dans fiche_session (pas l'id du contact)" },
+        objet: { type: "string", description: "Objet de l'e-mail (facultatif)" },
+        message: { type: "string", description: "Texte de l'e-mail sans « Bonjour » ni signature, ajoutés automatiquement (facultatif)" },
+      }, ["session_id", "participant_ids"]);
     tool("proposer_envoi_evaluation",
       "Propose d'envoyer l'évaluation de fin de formation : « chaud » (envoyée tout de suite) ou « froid » (créée maintenant, à envoyer à J+30 depuis la page Évaluations).",
       {
@@ -326,14 +336,25 @@ export async function lireMetier(ctx: CtxMetier, name: string, a: Record<string,
     case "fiche_session": {
       const id = String(a.session_id);
       const { data: session } = await db.from("sessions_formation")
-        .select("id, titre, formation_id, dossier_id, date_debut, date_fin, lieu, modalite, lien_visio, formateur, notes").eq("id", id).maybeSingle();
+        .select("id, titre, formation_id, dossier_id, date_debut, date_fin, lieu, modalite, lien_visio, formateur, notes, statut").eq("id", id).maybeSingle();
       if (!session) return { erreur: "Session introuvable (ou hors de votre périmètre)." };
-      const [{ data: participants }, { data: creneaux }, { data: evaluations }] = await Promise.all([
+      const [{ data: participants }, { data: creneaux }, { data: evaluations }, attestations] = await Promise.all([
         db.from("session_participants").select("id, contact_id, nom, prenom, email, statut").eq("session_id", id).order("nom"),
         db.from("emargement_creneaux").select("date, demi_journee").eq("session_id", id).order("date"),
         db.from("evaluation_liens").select("type, destinataire_nom, statut, envoi_prevu_le").eq("session_id", id),
+        chargerAttestations(db, id),
       ]);
-      return { session, participants: participants ?? [], demi_journees_emargement: creneaux ?? [], evaluations: evaluations ?? [] };
+      const attestationDe = (pid: string) => {
+        const p = attestations?.participants.find((x) => x.id === pid);
+        if (!p) return null;
+        const motif = p.etat.blocageEnvoi ?? (p.email ? null : "pas d'adresse e-mail");
+        return {
+          envoi_possible: !motif, ...(motif ? { motif } : {}),
+          emargement: `${p.etat.repondues}/${p.etat.total} demi-journées`, heures_presence: p.etat.heuresPresent,
+          ...(p.etat.avertissements.length ? { a_verifier: p.etat.avertissements } : {}),
+        };
+      };
+      return { session, participants: (participants ?? []).map((p) => ({ ...p, attestation: attestationDe(String(p.id)) })), demi_journees_emargement: creneaux ?? [], evaluations: evaluations ?? [] };
     }
     default: return null;
   }
@@ -468,6 +489,22 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
           : `les ${noms.length} convocations (${noms.join(", ")})`;
         return `Générer ${qui} pour la session « ${s.titre} » du ${String(s.date_debut ?? "").slice(0, 10)}`;
       }
+      if (type === "attestation_formation") {
+        const d = await chargerAttestations(db, String(a.session_id ?? ""));
+        if (!d) return introuvable("Session (requise pour une attestation de formation)");
+        const blocage = blocageSession(d.session, jourLocal(new Date().toISOString()));
+        if (blocage) return { erreur: `Attestation impossible : ${blocage}.` };
+        const voulus = contactsVoulus(a);
+        const absents = voulus.filter((id) => !d.participants.some((p) => p.contact_id === id));
+        if (absents.length) return { erreur: `Contact(s) non inscrit(s) à cette session (${absents.join(", ")}).` };
+        const retenus = d.participants.filter((p) => !voulus.length || (!!p.contact_id && voulus.includes(p.contact_id)));
+        if (!retenus.length) return { erreur: "Aucun stagiaire inscrit à cette session : inscrivez-les d'abord." };
+        const possibles = retenus.filter((p) => !p.etat.blocageProduction);
+        const nomDe = (p: { prenom: string | null; nom: string | null }) => fullName(p.prenom, p.nom) || "stagiaire sans nom";
+        if (!possibles.length) return { erreur: `Attestation impossible : ${retenus.map((p) => `${nomDe(p)} (${p.etat.blocageProduction})`).join(" ; ")}.` };
+        const exclus = retenus.filter((p) => p.etat.blocageProduction);
+        return `Générer l'attestation de formation de ${possibles.map(nomDe).join(", ")} pour la session « ${d.session.titre} »${exclus.length ? ` — sans ${exclus.map((p) => `${nomDe(p)} (${p.etat.blocageProduction})`).join(", ")}` : ""}`;
+      }
       if (!AGEFICE[type]) return { erreur: `Type de document inconnu : ${type}` };
       if (type === "attestation_assiduite" && a.dossier_id) {
         const { data: d } = await db.from("dossiers").select("intitule, contacts(prenom, nom)").eq("id", String(a.dossier_id)).maybeSingle();
@@ -511,6 +548,24 @@ export async function decrireMetier(ctx: CtxMetier, name: string, a: Record<stri
         .eq("session_id", String(a.session_id)).not("email", "is", null);
       if (!count) return { erreur: "Aucun participant inscrit avec une adresse e-mail sur cette session." };
       return `Envoyer la feuille d'émargement du ${a.date} (${demis.map((d) => DEMIS[d].toLowerCase()).join(" et ")}) aux ${count} participant(s) de « ${data.titre} »`;
+    }
+    case "proposer_envoi_attestation": {
+      const d = await chargerAttestations(db, String(a.session_id ?? ""));
+      if (!d) return introuvable("Session");
+      const ids = participantsVoulus(a);
+      if (!ids.length) return { erreur: "Indiquer les stagiaires (participant_ids, vus dans fiche_session)." };
+      const inconnus = ids.filter((id) => !d.participants.some((p) => p.id === id));
+      if (inconnus.length) return { erreur: `Participant(s) inconnu(s) dans cette session : ${inconnus.join(", ")}. Utiliser le champ id des participants de fiche_session.` };
+      const retenus = d.participants.filter((p) => ids.includes(p.id));
+      const bloques = retenus.flatMap((p) => {
+        const motif = p.etat.blocageEnvoi ?? (p.email ? null : "pas d'adresse e-mail");
+        return motif ? [`${fullName(p.prenom, p.nom)} (${motif})`] : [];
+      });
+      if (bloques.length) return { erreur: `Envoi impossible pour ${bloques.join(" ; ")}. Proposer l'envoi sans ces stagiaires, et dire à l'utilisateur ce qui manque.` };
+      const { data: dejaEnvoyees } = await db.from("qualiopi_dossier_docs").select("participant_id")
+        .eq("session_id", d.session.id).eq("type_doc", TYPE_ATTESTATION).eq("statut", "envoye").in("participant_id", ids);
+      const deja = new Set((dejaEnvoyees ?? []).map((l) => l.participant_id));
+      return `Envoyer par e-mail l'attestation de formation « ${d.session.titre} » à ${retenus.map((p) => `${fullName(p.prenom, p.nom)} <${p.email}>${deja.has(p.id) ? " (déjà envoyée)" : ""}`).join(", ")}${str(a.message) ? "" : " — avec le message standard"}`;
     }
     case "proposer_envoi_evaluation": {
       const { data: c } = await db.from("contacts").select("nom, prenom, email").eq("id", String(a.contact_id)).maybeSingle();
@@ -613,6 +668,37 @@ async function genererConvocations(x: ExecMetier, sessionId: string, contactIds:
     resultat: {
       convocations: produites, ...(echecs.length ? { echecs } : {}), rangement,
     },
+  };
+}
+
+/** Stagiaires désignés par leur inscription (champ id de fiche_session). */
+const participantsVoulus = (a: Record<string, unknown>): string[] =>
+  Array.isArray(a.participant_ids) ? [...new Set(a.participant_ids.map(String).filter(Boolean))] : [];
+
+/** Attestations de formation d'une session, rangées dans le dossier Qualiopi (la règle est contrôlée par qualiopi-doc). */
+async function genererAttestations(x: ExecMetier, sessionId: string, contactIds: string[]): Promise<Res> {
+  const { db } = x;
+  const { stagiaires } = await stagiairesConvoques(db, sessionId, contactIds);
+  if (!stagiaires.length) return { ok: false, erreur: "Aucun stagiaire inscrit à cette session." };
+  const { error: eP } = await db.rpc("qualiopi_prepare_session", { p_session: sessionId });
+  if (eP) return { ok: false, erreur: `Préparation du dossier Qualiopi : ${eP.message}` };
+  const { data: lignes, error: eL } = await db.from("qualiopi_dossier_docs").select("id, participant_id")
+    .eq("session_id", sessionId).eq("type_doc", TYPE_ATTESTATION);
+  if (eL) return { ok: false, erreur: eL.message };
+  const attestations: { stagiaire: string; participant_id: string; fichier: unknown }[] = [];
+  const echecs: string[] = [];
+  for (const p of stagiaires) {
+    const nom = fullName(p.prenom, p.nom) || "stagiaire sans nom";
+    const ligne = (lignes ?? []).find((l) => l.participant_id === p.id);
+    if (!ligne) { echecs.push(`${nom} : pas de ligne « Attestation » dans le dossier Qualiopi`); continue; }
+    const r = await appelFonction(x, "qualiopi-doc", { docId: ligne.id });
+    if (r.ok) attestations.push({ stagiaire: nom, participant_id: p.id, fichier: r.data?.path ?? null });
+    else echecs.push(`${nom} : ${r.erreur}`);
+  }
+  if (!attestations.length) return { ok: false, erreur: echecs.join(" ; ") };
+  return {
+    ok: true, entite: "sessions_formation", entite_id: sessionId,
+    resultat: { attestations, ...(echecs.length ? { echecs } : {}), rangement: "Dossier Qualiopi de la session ; envoi avec proposer_envoi_attestation ou depuis la page Émargement." },
   };
 }
 
@@ -784,6 +870,7 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
         return r.ok ? { ok: true, entite: "factures", entite_id: String(a.facture_id), resultat: r.data } : { ok: false, erreur: r.erreur! };
       }
       if (type === "convocation") return await genererConvocations(x, String(a.session_id), contactsVoulus(a), a.groupee === true);
+      if (type === "attestation_formation") return await genererAttestations(x, String(a.session_id), contactsVoulus(a));
       if (!AGEFICE[type]) return { ok: false, erreur: `Type de document inconnu : ${type}` };
       if (type === "attestation_assiduite") {
         // Modèle officiel, rempli depuis les sessions du dossier ; les points à
@@ -881,6 +968,20 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
       }
       if (!envoyes.length) return { ok: false, erreur: `Aucun envoi réussi (${echecs.join(", ") || "pas de destinataire"}).` };
       return { ok: true, entite: "sessions_formation", entite_id: sessionId, resultat: { envoyes, echecs } };
+    }
+    case "proposer_envoi_attestation": {
+      // Un appel par stagiaire : attestation-formation refait le contrôle de
+      // l'émargement, reproduit le PDF, envoie et range.
+      const sessionId = String(a.session_id);
+      const envoyes: string[] = [], echecs: string[] = [];
+      for (const id of participantsVoulus(a)) {
+        const r = await appelFonction(x, "attestation-formation", {
+          session_id: sessionId, participant_id: id, objet: str(a.objet), message: str(a.message), origine: "ia_assistant",
+        });
+        if (r.ok) envoyes.push(String(r.data?.envoye_a ?? id)); else echecs.push(r.erreur!);
+      }
+      if (!envoyes.length) return { ok: false, erreur: echecs.join(" ; ") || "Aucun destinataire." };
+      return { ok: true, entite: "sessions_formation", entite_id: sessionId, resultat: { envoyes, ...(echecs.length ? { echecs } : {}) } };
     }
     case "proposer_envoi_evaluation": {
       if (!x.origin) return { ok: false, erreur: "Adresse du CRM inconnue : impossible de construire le lien." };
