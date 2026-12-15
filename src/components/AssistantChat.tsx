@@ -78,13 +78,13 @@ async function readSse(res: Response, onEvent: (event: string, data: Record<stri
 const LIBELLES_ARGS: Record<string, string> = {
   destinataire: 'Destinataire', sujet: 'Objet', corps: 'Message', note: 'Note',
   description: 'Description', type: 'Type', date_action: 'Date (AAAA-MM-JJ)', heure_action: 'Heure (HH:MM)',
-  objet: 'Objet', titre: 'Titre', conditions: 'Conditions', compte_rendu: 'Compte-rendu', raison_sociale: 'Raison sociale',
+  objet: 'Objet', message: 'Message', titre: 'Titre', conditions: 'Conditions', compte_rendu: 'Compte-rendu', raison_sociale: 'Raison sociale',
   date_validite: 'Validité (AAAA-MM-JJ)', date_debut: 'Début', date_fin: 'Fin', lieu: 'Lieu', notes: 'Notes',
   formation_envisagee: 'Formation envisagée', financement_envisage: 'Financement', dates_session: 'Dates', nom_plan: 'Nom',
   statut_prospect: 'Statut', statut: 'Statut', etape: 'Étape', nom: 'Nom', prenom: 'Prénom',
   email: 'Email', telephone: 'Téléphone', ville: 'Ville', besoin_resume: 'Besoin',
 };
-const CHAMPS_LONGS = new Set(['corps', 'note', 'description', 'besoin_resume', 'conditions', 'compte_rendu', 'notes', 'objectifs']);
+const CHAMPS_LONGS = new Set(['corps', 'message', 'note', 'description', 'besoin_resume', 'conditions', 'compte_rendu', 'notes', 'objectifs']);
 
 /** Arguments que l'utilisateur peut retoucher : textes, hors identifiants. */
 function argsModifiables(action: AiAction): [string, string][] {
@@ -215,6 +215,9 @@ function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onM
   const entite = entiteDeAction(action);
   const modifiee = (modifs && Object.keys(modifs).length > 0) || pieces !== undefined;
   const estEmail = action.outil === 'proposer_envoi_email';
+  // Texte de l'e-mail, montré avant validation.
+  const texteEnvoye = estEmail ? String(modifs?.corps ?? action.args.corps ?? '')
+    : action.outil === 'proposer_envoi_attestation' ? String(modifs?.message ?? action.args.message ?? '') : '';
   return (
     <div className={`mt-2 rounded-lg border p-3 ${enAttente && !selectionnee ? 'border-line bg-surface-2/50' : 'border-brand-500/30 bg-brand-500/5'}`}>
       <div className="flex items-start gap-2">
@@ -245,9 +248,9 @@ function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onM
                 );
               })}
             </div>
-          ) : action.outil === 'proposer_envoi_email' && enAttente && (
+          ) : texteEnvoye && enAttente && (
             <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md border border-line bg-surface p-2 text-xs text-muted">
-              {String(modifs?.corps ?? action.args.corps ?? '')}
+              {texteEnvoye}
             </pre>
           )}
           {estEmail && (
@@ -449,7 +452,7 @@ export default function AssistantChat({
     if (enAttente.some((a) => !decidees.includes(a.id))) return;
     const ids = aSuivre.current;
     aSuivre.current = [];
-    const utiles = ids.map((id) => actions[id]).filter((a) => a && a.outil !== 'proposer_envoi_email');
+    const utiles = ids.map((id) => actions[id]).filter((a) => a && !['proposer_envoi_email', 'proposer_envoi_attestation'].includes(a.outil));
     if (!utiles.length) return;
     void ask(`${PREFIXE_SUIVI} J'ai validé : ${utiles.map((a) => a.description).join(' ; ')}. Enchaîne sur la suite que tu avais annoncée s'il y en a une (par exemple l'email avec le document créé en pièce jointe) ; sinon, confirme en une phrase.`);
   };

@@ -25,6 +25,8 @@ import type {
 } from '@/lib/database.types';
 
 import type { Bucket } from '@/lib/storage';
+import { functionErrorMessage } from '@/lib/invokeError';
+import { blocageSession, jourLocal } from '../../supabase/functions/_shared/attestation';
 
 // L'Espace documentaire (procédures, modèles, preuves de l'organisme) vit ici.
 const EspaceDocumentaire = lazy(() => import('@/pages/Documents'));
@@ -403,7 +405,7 @@ function Dossiers() {
     const fn = modelTypes.has(typeDoc) ? 'qualiopi-doc-tpl' : 'qualiopi-doc';
     try {
       const { data, error } = await supabase.functions.invoke(fn, { body: { docId: id } });
-      if (error) throw error;
+      if (error) return await functionErrorMessage(error, 'erreur inconnue');
       if ((data as { error?: string })?.error) throw new Error((data as { error: string }).error);
       return null;
     } catch (e) {
@@ -469,7 +471,9 @@ function Dossiers() {
       {affichees.map((s) => {
         const sDocs = docs.data.filter((d) => d.session_id === s.id);
         const done = sDocs.filter((d) => FAITS.includes(d.statut)).length;
-        const aProduire = sDocs.filter((d) => d.statut === 'a_generer' && generable(d));
+        // L'attestation attend une session validée et terminée : pas dans « Tout générer » avant.
+        const sansAttestation = !!blocageSession(s, jourLocal(new Date().toISOString()));
+        const aProduire = sDocs.filter((d) => d.statut === 'a_generer' && generable(d) && !(sansAttestation && d.type_doc === 'attestation_fin'));
         const enLot = lot?.session === s.id;
         const pct = sDocs.length ? Math.round((done / sDocs.length) * 100) : 0;
         const parts = participants.data.filter((p) => p.session_id === s.id);

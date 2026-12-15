@@ -26,6 +26,7 @@ type ResultatExec = { entite: string; entite_id: string | null; resultat?: unkno
 const NON_ANNULABLES: Record<string, string> = {
   proposer_envoi_email: "Un e-mail envoyé ne peut pas être rappelé.",
   proposer_envoi_emargement: "Les e-mails d'émargement sont partis : ils ne peuvent pas être rappelés.",
+  proposer_envoi_attestation: "Les attestations sont parties par e-mail : elles ne peuvent pas être rappelées.",
   proposer_envoi_evaluation: "L'évaluation a été créée ou envoyée : gérez-la depuis la page Évaluations.",
   proposer_generation_document: "Le document généré reste disponible ; supprimez-le depuis sa fiche si besoin.",
 };
