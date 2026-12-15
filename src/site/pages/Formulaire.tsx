@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Send, CircleCheck as CheckCircle2, ShieldCheck, Loader as Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import SEO from '../components/SEO';
+import { ouvrirGestionCookies } from '@/lib/consentement';
 
 // Comparaison insensible aux accents / à la casse (pré-sélection de formation).
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -321,6 +322,10 @@ const Formulaire = () => {
             </p>
             <p className="text-sm text-neutral-500 text-center mt-4">
               En soumettant ce formulaire, vous acceptez d'être contacté par notre équipe concernant votre demande.
+            </p>
+            {/* Page sans pied de page : le choix sur les cookies doit rester modifiable ici aussi */}
+            <p className="text-center mt-2">
+              <button type="button" onClick={() => ouvrirGestionCookies()} className="text-sm text-neutral-600 underline underline-offset-2 hover:text-neutral-900">Gérer les cookies</button>
             </p>
           </div>
         </div>
