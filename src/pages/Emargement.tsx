@@ -80,7 +80,8 @@ export default function Emargement() {
     setLoading(true);
     const [{ data: p }, { data: c }, { data: a }] = await Promise.all([
       supabase.from('session_participants').select('*').eq('session_id', selected.id).order('nom'),
-      supabase.from('emargement_creneaux').select('*').eq('session_id', selected.id).order('date').order('demi_journee'),
+      // Décroissant : « matin » passe avant « apres_midi » dans la journée.
+      supabase.from('emargement_creneaux').select('*').eq('session_id', selected.id).order('date').order('demi_journee', { ascending: false }),
       supabase.from('emargement_acces').select('*').eq('session_id', selected.id),
     ]);
     setParticipants(p ?? []); setCreneaux(c ?? []); setAcces(a ?? []);
