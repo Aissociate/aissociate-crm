@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
-import { LayoutDashboard, Users, Building2, TrendingUp, GraduationCap, FolderKanban, Mail, Send, UsersRound, CalendarDays, ListTodo, Settings, ShieldCheck, BadgeCheck, LogOut, Menu, X, Bug, Bot, ReceiptText, Newspaper, Mic, Search, FileSpreadsheet, Wallet, Sparkles, MoreHorizontal, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, TrendingUp, GraduationCap, FolderKanban, Mail, Send, UsersRound, CalendarDays, ListTodo, Settings, ShieldCheck, BadgeCheck, LogOut, Menu, X, Bug, Bot, ReceiptText, Receipt, Newspaper, Mic, Search, FileSpreadsheet, Wallet, Sparkles, MoreHorizontal, ChevronDown } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLE_LABELS } from '@/lib/constants';
 import { initials, cn, isConseillerInactif } from '@/lib/utils';
@@ -57,6 +57,7 @@ const PLUS: NavItem[] = [
   { to: '/mobile', label: 'Capture mobile', icon: Mic },
   { to: '/conseillers', label: 'Conseillers', icon: UsersRound, managerOnly: true },
   { to: '/tresorerie', label: 'Trésorerie', icon: Wallet, managerOnly: true },
+  { to: '/factures', label: 'Factures émises', icon: Receipt, managerOnly: true },
   { to: '/bpf', label: 'BPF', icon: FileSpreadsheet, managerOnly: true },
   { to: '/blog-admin', label: 'Blog', icon: Newspaper, managerOnly: true },
   { to: '/newsletter', label: 'Newsletter', icon: Send, managerOnly: true },

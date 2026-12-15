@@ -179,10 +179,19 @@ L'Edge Function `qonto-sync` (cron quotidien + bouton « Rapprocher Qonto ») ma
 un montant identique sans référence est listé « à vérifier ». Config :
 `supabase secrets set QONTO_LOGIN=… QONTO_SECRET_KEY=…` (ou `parametres`, clé `qonto`).
 
+## Factures émises (reprise hors CRM)
+
+Depuis novembre 2026 les factures sont émises dans un outil externe (numéros `AA-MM-rang`).
+La page `/factures` (direction) sert uniquement à les reprendre : saisie rapide, sans PDF ni
+ligne de prestation. Ces lignes portent `factures.origine = 'hors_crm'` (`'crm'` pour les
+anciennes factures générées par le CRM), `client_nom` et `financement_type`. Contrôles et
+calcul du cadre C : `src/lib/facturesEmises.ts`. La section ci-dessus décrit l'ancien module,
+dont la page a été retirée.
+
 ## BPF (Bilan Pédagogique et Financier)
 
 Page `/bpf` (direction) : pré-remplissage du Cerfa 10443 — cadre C (produits par
-type de financeur, depuis les factures), stagiaires et heures-stagiaires (sessions
+type de financeur, depuis les factures émises ; la page affiche la dernière facture connue), stagiaires et heures-stagiaires (sessions
 du Calendrier), export CSV par exercice.
 
 ## Espace client / apprenant
