@@ -7,7 +7,7 @@ import { PageHeader, Button, Modal, Field, Table, Spinner, EmptyState, Badge } f
 import { FileUpload, FileLink } from '@/components/FileUpload';
 import { isHebergeParApp, fileNameOf } from '@/lib/storage';
 import { formatDate, fullName } from '@/lib/utils';
-import { ensureDossierClient } from '@/lib/dossierClient';
+import { trouverDossierClient } from '@/lib/dossierClient';
 import { isPdf, extractPdfTextFromFile, extractPdfTextFromUrl } from '@/lib/pdfText';
 import type { Document, Contact, Formation } from '@/lib/database.types';
 
@@ -83,14 +83,13 @@ export default function Documents() {
     let dossier_id = form.dossier_id ?? null;
     let dossierLabel = form.dossier ?? '';
     if (!dossier_id && clientId) {
-      const contact = contacts.data.find((c) => c.id === clientId);
-      const formation = formations.data.find((f) => f.id === clientFormationId);
-      const dossier = await ensureDossierClient({
-        contactId: clientId, contactName: fullName(contact?.prenom, contact?.nom),
-        formationId: clientFormationId || null, formationName: formation?.intitule ?? null,
-        entrepriseId: contact?.entreprise_id ?? null, ownerId: session?.user.id ?? null,
-      });
-      if (dossier) { dossier_id = dossier.id; dossierLabel = dossier.intitule; }
+      const dossier = await trouverDossierClient(clientId, clientFormationId || null);
+      if (!dossier) {
+        setSaving(false);
+        alert("Aucun dossier ne correspond à ce client : il n'en a pas encore, ou en a plusieurs (choisissez alors la formation).\n\nUn dossier s'ouvre à l'inscription du client à une session, ou à la main depuis sa fiche. Pour enregistrer le document sans le rattacher, retirez le client.");
+        return;
+      }
+      dossier_id = dossier.id; dossierLabel = dossier.intitule;
     }
     const payload = {
       ...form,
@@ -275,7 +274,7 @@ export default function Documents() {
           </Field>
           <div className="col-span-2 rounded-lg border border-line bg-surface-2 p-3">
             <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-fg"><Folder className="h-4 w-4 text-brand-600" /> Rattacher à un dossier client</p>
-            <p className="mb-2 text-xs text-muted">Sélectionnez un prospect : le document est centralisé dans son dossier (créé automatiquement à son nom si nécessaire). Ignoré si un dossier est déjà rattaché.</p>
+            <p className="mb-2 text-xs text-muted">Sélectionnez un prospect : le document est centralisé dans son dossier, qui doit déjà exister. Ignoré si un dossier est déjà rattaché.</p>
             <div className="grid grid-cols-2 gap-3">
               <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} disabled={!!form.dossier_id}>
                 <option value="">— Prospect (aucun) —</option>
