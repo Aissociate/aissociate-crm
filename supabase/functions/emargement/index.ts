@@ -14,11 +14,12 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { journaliserEmail } from "../_shared/journal_email.ts";
+import { emailCode } from "./email_code.ts";
 
 const corsHeaders = enTetesCors("POST, GET, OPTIONS");
 const json = reponseJson(corsHeaders);
-const esc = (s: unknown) => String(s ?? "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]!));
 
+const SITE = (Deno.env.get("SITE_URL") ?? "https://aissociate.re").replace(/\/+$/, "");
 const MAX_TENTATIVES = 8;      // plus permissif : la saisie est différée
 const VALIDITE_JOURS_DEFAUT = 7;
 
@@ -114,38 +115,24 @@ Deno.serve(async (req: Request) => {
       }).eq("id", acces.id);
       if (error) return json({ error: error.message }, 500);
 
-      const html = `
-        <p>Bonjour ${esc(participant.prenom ?? participant.nom)},</p>
-        <p>Voici votre code d'émargement pour la formation «&nbsp;<strong>${esc(session?.titre ?? "")}</strong>&nbsp;» :</p>
-        <p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:20px 0">${code}</p>
-        <p>Ce code reste valable <strong>${validiteJours} jours</strong> : vous pouvez émarger les demi-journées
-        suivies même après coup, si vous n'avez pas eu accès à votre messagerie pendant la formation.</p>
-        <p style="color:#64748b;font-size:13px">Conservez ce message jusqu'à la fin de votre formation.</p>
-        <p>L'équipe Aissociate</p>`;
+      const mail = emailCode({
+        prenom: participant.prenom ?? participant.nom,
+        formation: session?.titre ?? "",
+        code,
+        lien: `${SITE}/emargement/${token}`,
+        jours: validiteJours,
+      });
       const sujet = `Code d'émargement — ${session?.titre ?? "formation"}`;
       const r = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE}` },
-        body: JSON.stringify({ to: participant.email, subject: sujet, html }),
+        body: JSON.stringify({ to: participant.email, subject: sujet, html: mail.html, text: mail.texte }),
       });
       if (!r.ok) return json({ error: "Envoi du code impossible. Vérifiez la configuration SMTP." }, 502);
-      // Trace en Messagerie, sans le code : il vaut signature du stagiaire, personne
-      // d'autre ne doit pouvoir le lire dans le CRM.
       await journaliserEmail(sb, {
         destinataires: [participant.email],
         sujet,
-        corps: [
-          `Bonjour ${participant.prenom ?? participant.nom},`,
-          "",
-          `Voici votre code d'émargement pour la formation « ${session?.titre ?? ""} » : ••••••`,
-          "(code masqué dans le CRM : seul le stagiaire le reçoit)",
-          "",
-          `Ce code reste valable ${validiteJours} jours : vous pouvez émarger les demi-journées suivies même après coup, si vous n'avez pas eu accès à votre messagerie pendant la formation.`,
-          "",
-          "Conservez ce message jusqu'à la fin de votre formation.",
-          "",
-          "L'équipe Aissociate",
-        ].join("\n"),
+        corps: mail.trace,
         contact_id: participant.contact_id,
         dossier_id: participant.dossier_id,
       }, { origine: "automatique", libelle: "Émargement" });
