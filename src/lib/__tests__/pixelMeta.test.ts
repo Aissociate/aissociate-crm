@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import appSource from '../../App.tsx?raw';
 import indexHtml from '../../../index.html?raw';
-import { estPagePublique, pixelCharge, suivrePagePixel, vientDUnePagePrivee } from '../pixelMeta';
+import { estPagePublique, pixelCharge, retirerPixel, suivrePagePixel, vientDUnePagePrivee } from '../pixelMeta';
+import { enregistrerChoix } from '../consentement';
 
 /** Routes déclarées dans App.tsx, séparées entre le bloc SiteFrame et le reste. */
 function routes() {
@@ -55,11 +56,53 @@ describe('vientDUnePagePrivee', () => {
 
 describe('suivrePagePixel', () => {
   const ajouter = vi.fn();
-  beforeEach(() => {
-    vi.stubGlobal('window', { location: { origin: 'https://aissociate.re' } });
-    vi.stubGlobal('document', { referrer: '', createElement: () => ({}), head: { appendChild: ajouter } });
+  const recharger = vi.fn();
+  let cookies: string[];
+  const poserDocument = (referrer: string) => vi.stubGlobal('document', {
+    referrer, createElement: () => ({}), head: { appendChild: ajouter }, set cookie(c: string) { cookies.push(c); },
   });
-  afterEach(() => { vi.unstubAllGlobals(); ajouter.mockReset(); });
+  beforeEach(() => {
+    cookies = [];
+    const stock = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stock.get(k) ?? null,
+      setItem: (k: string, v: string) => { stock.set(k, v); },
+      removeItem: (k: string) => { stock.delete(k); },
+    });
+    vi.stubGlobal('window', { location: { origin: 'https://aissociate.re', hostname: 'www.aissociate.re', reload: recharger } });
+    poserDocument('');
+    enregistrerChoix('accepte');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); ajouter.mockReset(); recharger.mockReset(); });
+
+  it('ne charge rien sans choix du visiteur, et efface les cookies d’avant le bandeau', () => {
+    localStorage.removeItem('aissociate_cookies');
+    suivrePagePixel('/');
+    expect(pixelCharge()).toBe(false);
+    expect(ajouter).not.toHaveBeenCalled();
+    for (const nom of ['_fbp', '_fbc']) expect(cookies).toContain(`${nom}=; Max-Age=0; path=/; domain=.aissociate.re`);
+  });
+
+  it('ne charge rien après un refus, sans recharger la page pour rien', () => {
+    enregistrerChoix('refuse');
+    retirerPixel();
+    suivrePagePixel('/');
+    expect(ajouter).not.toHaveBeenCalled();
+    expect(recharger).not.toHaveBeenCalled();
+  });
+
+  it('retrait de l’accord : cookies effacés, page rechargée, plus aucun envoi', () => {
+    suivrePagePixel('/');
+    const envois = window.fbq?.queue.length;
+    localStorage.setItem('lastExternalReferrer', 'empty');
+    enregistrerChoix('refuse');
+    retirerPixel();
+    suivrePagePixel('/contact');
+    expect(recharger).toHaveBeenCalledTimes(1);
+    expect(cookies).toContain('_fbp=; Max-Age=0; path=/; domain=.aissociate.re');
+    expect(localStorage.getItem('lastExternalReferrer')).toBeNull();
+    expect(window.fbq?.queue.length).toBe(envois);
+  });
 
   it('ne charge rien sur un écran privé', () => {
     suivrePagePixel('/calendrier');
@@ -68,7 +111,7 @@ describe('suivrePagePixel', () => {
   });
 
   it('ne charge rien en venant d’une page à jeton', () => {
-    vi.stubGlobal('document', { referrer: 'https://aissociate.re/espace/jeton', createElement: () => ({}), head: { appendChild: ajouter } });
+    poserDocument('https://aissociate.re/espace/jeton');
     suivrePagePixel('/');
     expect(ajouter).not.toHaveBeenCalled();
   });

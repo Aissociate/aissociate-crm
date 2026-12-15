@@ -4,6 +4,8 @@ import { MessageCircle } from 'lucide-react';
 import SamWidget from '@/site/components/SamWidget';
 import { trackPageView, trackClick } from '@/lib/track';
 import { suivrePagePixel } from '@/lib/pixelMeta';
+import { useChoixCookies } from '@/lib/consentement';
+import BandeauCookies from '@/site/components/BandeauCookies';
 
 /**
  * Layout du site vitrine public : rend les pages publiques, le bouton WhatsApp
@@ -18,13 +20,23 @@ import { suivrePagePixel } from '@/lib/pixelMeta';
 export default function SiteFrame() {
   const { pathname, hash } = useLocation();
   const lastTracked = useRef<string | null>(null);
+  const dernierePagePixel = useRef<string | null>(null);
+  const choix = useChoixCookies();
 
   useEffect(() => {
     if (lastTracked.current === pathname) return; // évite le double-comptage (StrictMode / re-render)
     lastTracked.current = pathname;
     void trackPageView(pathname);
-    suivrePagePixel(pathname);
   }, [pathname]);
+
+  // Pixel Meta : une vue par page, et la page en cours dès que l'accord est donné.
+  useEffect(() => {
+    if (choix === 'accepte') {
+      if (dernierePagePixel.current === pathname) return;
+      dernierePagePixel.current = pathname;
+    }
+    suivrePagePixel(pathname);
+  }, [pathname, choix]);
 
   // Ancres inter-pages (ex. /contact -> /#faq) : le routeur SPA ne scrolle pas
   // nativement vers le hash après navigation. Saut instantané + une correction
@@ -39,6 +51,8 @@ export default function SiteFrame() {
 
   return (
     <>
+      {/* Avant le contenu : premier arrêt au clavier */}
+      <BandeauCookies />
       <Outlet />
       {/* Canal de contact sans friction (très utilisé à La Réunion) */}
       <a
