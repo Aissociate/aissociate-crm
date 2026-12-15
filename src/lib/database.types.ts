@@ -659,6 +659,8 @@ export type Database = {
       };
       agenda_reporter: { Args: { p_id: string; p_debut: string; p_fin: string; p_detail?: string | null }; Returns: string };
       qualiopi_prepare_session: { Args: { p_session: string }; Returns: undefined };
+      /** Coche les preuves Qualiopi déjà produites ; renvoie le nombre de lignes mises à jour. */
+      qualiopi_sync_preuves: { Args: Record<string, never>; Returns: number };
       /** Compteurs de trafic par fenêtre [debut, fin) — évite de rapatrier page_views. */
       dashboard_visiteurs: {
         Args: { p_ranges: string[][] };

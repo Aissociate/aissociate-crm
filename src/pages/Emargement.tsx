@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, CalendarPlus, Link2, Check, Send, Loader as Loader2, ShieldCheck, UserCheck, UserPlus, FileDown } from 'lucide-react';
+import { CalendarCheck, CalendarPlus, Link2, Check, Send, Loader as Loader2, ShieldCheck, UserCheck, UserPlus, FileDown, Eraser, Trash2 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
 import { journaliserEnvoi } from '@/lib/journalEmail';
@@ -62,6 +62,8 @@ export default function Emargement() {
   const [declar, setDeclar] = useState<{ creneau: EmargementCreneau; participant: SessionParticipant } | null>(null);
   const [declarStatut, setDeclarStatut] = useState<EmargementSignature['statut']>('present');
   const [declarMotif, setDeclarMotif] = useState('');
+  // Demi-journées cochées dans l'en-tête de la grille, à annuler en cas d'erreur.
+  const [coches, setCoches] = useState<Set<string>>(new Set());
   // Nouvelle feuille : date, demi-journées et participants choisis, puis envoi par e-mail.
   const [feuille, setFeuille] = useState<Feuille | null>(null);
   const [ajoutLibre, setAjoutLibre] = useState({ nom: '', prenom: '', email: '' });
@@ -340,6 +342,62 @@ export default function Emargement() {
     void charger();
   };
 
+  const creneauxCoches = creneaux.filter((c) => coches.has(c.id));
+  const signaturesCochees = signatures.filter((s) => coches.has(s.creneau_id));
+
+  /**
+   * La preuve Qualiopi passe seule à « signé » quand la grille est complète, mais
+   * rien ne la fait revenir en arrière : on la rouvre, puis la synchronisation la
+   * repasse à « signé » si la grille restante est toujours complète.
+   */
+  const resynchroniserPreuve = async (sessionId: string) => {
+    const { error } = await supabase.from('qualiopi_dossier_docs')
+      .update({ statut: 'a_generer', source: null, genere_at: null })
+      .eq('session_id', sessionId).is('participant_id', null)
+      .eq('type_doc', 'emargement').eq('statut', 'signe').eq('source', 'auto');
+    const { error: errSync } = error ? { error } : await supabase.rpc('qualiopi_sync_preuves');
+    if (errSync) alert(`Annulation faite, mais la preuve Qualiopi « émargement » n'a pas pu être mise à jour : ${errSync.message}`);
+  };
+
+  const alerteCode = (sigs: EmargementSignature[]) => {
+    const n = sigs.filter((s) => s.mode === 'code').length;
+    return n ? `\n\nAttention : ${n} signature(s) par code du stagiaire seront perdues.` : '';
+  };
+
+  /** Remet des cases à vide ; les demi-journées restent à émarger. */
+  const effacerPresences = async (sigs: EmargementSignature[]): Promise<boolean> => {
+    if (!selected || sigs.length === 0) return false;
+    if (!confirm(`Effacer ${sigs.length} présence(s) ? Les cases redeviendront vides.${alerteCode(sigs)}`)) return false;
+    setBusy('annuler');
+    const { data, error } = await supabase.from('emargement_signatures')
+      .delete().in('id', sigs.map((s) => s.id)).select('id');
+    if (!error) await resynchroniserPreuve(selected.id);
+    setBusy(null);
+    if (error) { alert(error.message); return false; }
+    if ((data ?? []).length < sigs.length) alert('Certaines présences avaient déjà été effacées.');
+    setCoches(new Set());
+    void charger();
+    return true;
+  };
+
+  /** Retire les demi-journées cochées de la feuille, avec leurs présences. */
+  const supprimerCreneaux = async () => {
+    if (!selected || creneauxCoches.length === 0) return;
+    const liste = creneauxCoches
+      .map((c) => `• ${formatDate(c.date)} ${DEMIS.find((d) => d.key === c.demi_journee)?.label.toLowerCase()}`).join('\n');
+    const avec = signaturesCochees.length ? `\n\n${signaturesCochees.length} présence(s) seront effacées avec.` : '';
+    if (!confirm(`Supprimer ${creneauxCoches.length} demi-journée(s) de la feuille ?\n${liste}${avec}${alerteCode(signaturesCochees)}`)) return;
+    setBusy('annuler');
+    const { error } = await supabase.from('emargement_creneaux').delete().in('id', creneauxCoches.map((c) => c.id));
+    if (!error) await resynchroniserPreuve(selected.id);
+    setBusy(null);
+    if (error) { alert(error.message); return; }
+    setCoches(new Set());
+    void charger();
+  };
+
+  const sigDeclar = declar ? sigDe.get(`${declar.creneau.id}:${declar.participant.id}`) : undefined;
+
   if (sessions.loading) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>;
 
   return (
@@ -353,7 +411,7 @@ export default function Emargement() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[280px] flex-1">
             <Field label="Session">
-              <select className="input" value={selected?.id ?? ''} onChange={(e) => setSelId(e.target.value)}>
+              <select className="input" value={selected?.id ?? ''} onChange={(e) => { setSelId(e.target.value); setCoches(new Set()); }}>
                 {sessions.data.map((s) => (
                   <option key={s.id} value={s.id}>
                     {formatDate(s.date_debut)} — {s.titre}
@@ -413,6 +471,23 @@ export default function Emargement() {
             </span>
           </div>
 
+          {creneauxCoches.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 border border-line bg-surface-2 p-3">
+              <span className="mr-auto text-sm text-fg">
+                {creneauxCoches.length} demi-journée(s) cochée(s) · {signaturesCochees.length} présence(s)
+              </span>
+              <Button variant="secondary" onClick={() => setCoches(new Set())} disabled={busy === 'annuler'}>Tout décocher</Button>
+              <Button variant="secondary" onClick={() => void effacerPresences(signaturesCochees)}
+                disabled={busy === 'annuler' || signaturesCochees.length === 0}>
+                <Eraser className="h-4 w-4" /> Effacer les présences
+              </Button>
+              <Button variant="danger" onClick={supprimerCreneaux} disabled={busy === 'annuler'}>
+                {busy === 'annuler' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Supprimer les demi-journées
+              </Button>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
               <thead>
@@ -420,8 +495,12 @@ export default function Emargement() {
                   <th className="px-3 py-2">Participant</th>
                   {creneaux.map((c) => (
                     <th key={c.id} className="px-3 py-2 text-center font-medium">
-                      <span className="block text-fg">{formatDate(c.date, 'dd/MM')}</span>
-                      <span className="block text-[10px] normal-case">{DEMIS.find((d) => d.key === c.demi_journee)?.label}</span>
+                      <label className="block cursor-pointer" title="Cocher pour annuler cette demi-journée">
+                        <span className="block text-fg">{formatDate(c.date, 'dd/MM')}</span>
+                        <span className="block text-[10px] normal-case">{DEMIS.find((d) => d.key === c.demi_journee)?.label}</span>
+                        <input type="checkbox" className="mt-1" checked={coches.has(c.id)} disabled={busy === 'annuler'}
+                          onChange={(e) => setCoches(basculer(coches, [c.id], e.target.checked))} />
+                      </label>
                     </th>
                   ))}
                   <th className="px-3 py-2 text-right">Lien &amp; code</th>
@@ -482,7 +561,8 @@ export default function Emargement() {
           <div className="mt-4 flex flex-wrap gap-4 border-t border-line pt-3 text-xs text-muted">
             <span className="flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Signé par le stagiaire (code)</span>
             <span className="flex items-center gap-1.5"><UserCheck className="h-3.5 w-3.5 text-emerald-600" /> Déclaré par le formateur</span>
-            <span>Cliquez sur une case pour déclarer ou corriger une présence.</span>
+            <span>Cliquez sur une case pour déclarer, corriger ou effacer une présence.</span>
+            <span>Cochez une demi-journée pour l'annuler.</span>
           </div>
         </Card>
       )}
@@ -698,7 +778,13 @@ export default function Emargement() {
         open={!!declar} onClose={() => setDeclar(null)} title="Déclarer la présence"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDeclar(null)}>Annuler</Button>
+            {sigDeclar && (
+              <Button variant="danger" className="mr-auto" disabled={busy === 'annuler' || busy === 'declar'}
+                onClick={async () => { if (await effacerPresences([sigDeclar])) setDeclar(null); }}>
+                <Eraser className="h-4 w-4" /> Effacer la présence
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setDeclar(null)}>Fermer</Button>
             <Button onClick={enregistrerDeclaratif} disabled={busy === 'declar'}>
               {busy === 'declar' ? 'Enregistrement…' : 'Enregistrer'}
             </Button>
@@ -725,7 +811,7 @@ export default function Emargement() {
               Cette déclaration est enregistrée à votre nom et horodatée. Elle est distinguée
               d'une signature par code dans la grille et dans les exports.
             </p>
-            {sigDe.get(`${declar.creneau.id}:${declar.participant.id}`)?.mode === 'code' && (
+            {sigDeclar?.mode === 'code' && (
               <p className="rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
                 Attention : ce créneau a déjà été signé par le stagiaire. L'enregistrer en déclaratif
                 remplacera sa signature.
