@@ -12,7 +12,7 @@ import { PLAN_STATUT_LABELS } from '@/lib/constants';
 import ModaliteField from '@/components/ModaliteField';
 import { formatDate, fullName } from '@/lib/utils';
 import { generatePlanPdf } from '@/lib/generatePlanPdf';
-import { ensureDossierClient } from '@/lib/dossierClient';
+import { trouverDossierClient } from '@/lib/dossierClient';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import type { PlanFormation, PlanStatut, Formation, Contact, Entreprise, Financeur, PlanPdf, Dossier } from '@/lib/database.types';
 
@@ -187,17 +187,8 @@ export default function PlansFormation() {
 
   const save = async () => {
     setSaving(true);
-    // Création automatique du dossier client au nom du prospect (clé : contact + formation).
-    let dossier_id = form.dossier_id ?? null;
-    if (!dossier_id && form.contact_id) {
-      const dossier = await ensureDossierClient({
-        contactId: form.contact_id, contactName: cName(form.contact_id),
-        formationId: form.formation_id ?? null, formationName: formName(form.formation_id ?? null),
-        entrepriseId: form.entreprise_id ?? null, financeurId: form.financeur_id ?? null,
-        ownerId: form.owner_id ?? session?.user.id ?? null,
-      });
-      dossier_id = dossier?.id ?? null;
-    }
+    // Dossier existant du client ; sinon le plan y sera rattaché à l'inscription à une session.
+    const dossier_id = form.dossier_id ?? (await trouverDossierClient(form.contact_id, form.formation_id))?.id ?? null;
     const payload = {
       ...form,
       dossier_id,

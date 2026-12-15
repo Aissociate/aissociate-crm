@@ -9,7 +9,7 @@ import { PageHeader, Button, Modal, Field, Table, Spinner, EmptyState, SearchSel
 import { FileLink } from '@/components/FileUpload';
 import AddToDossierButton from '@/components/AddToDossierButton';
 import { cn, formatDate, fullName, formatMoney } from '@/lib/utils';
-import { ensureDossierClient } from '@/lib/dossierClient';
+import { trouverDossierClient } from '@/lib/dossierClient';
 import type { Devis, DevisLigne, DevisStatut, Contact, Financeur, Formation, Dossier, Profile } from '@/lib/database.types';
 
 const STATUT_LABELS: Record<DevisStatut, string> = { brouillon: 'Brouillon', envoye: 'Envoyé', accepte: 'Accepté', refuse: 'Refusé', expire: 'Expiré' };
@@ -107,18 +107,8 @@ export default function Devis() {
   const save = async (): Promise<string | null> => {
     setSaving(true);
     const contact = contacts.data.find((c) => c.id === form.contact_id);
-    // Création automatique du dossier client au nom du prospect (si non rattaché).
-    let dossierId = form.dossier_id || null;
-    if (!dossierId && form.contact_id) {
-      const formation = formations.data.find((f) => f.id === form.formation_id);
-      const dossier = await ensureDossierClient({
-        contactId: form.contact_id, contactName: fullName(contact?.prenom, contact?.nom),
-        formationId: form.formation_id || null, formationName: formation?.intitule ?? null,
-        entrepriseId: contact?.entreprise_id ?? null, financeurId: form.financeur_id || null,
-        ownerId: session?.user.id ?? null,
-      });
-      dossierId = dossier?.id ?? null;
-    }
+    // Dossier existant du client ; sinon le devis y sera rattaché à l'inscription à une session.
+    const dossierId = form.dossier_id || (await trouverDossierClient(form.contact_id, form.formation_id || null))?.id || null;
     const payload = {
       contact_id: form.contact_id || null, entreprise_id: contact?.entreprise_id ?? null,
       financeur_id: form.financeur_id || null, dossier_id: dossierId,
@@ -293,7 +283,7 @@ export default function Devis() {
                 placeholder="Rechercher un financeur…" emptyLabel="— Aucun —"
               />
             </Field>
-            <Field label="Dossier lié" hint="Laissez vide : le dossier du client est créé ou retrouvé tout seul">
+            <Field label="Dossier lié" hint="Laissez vide : le dossier du client est retrouvé s'il existe ; sinon il s'ouvrira à son inscription à une session">
               <SearchSelect
                 value={form.dossier_id}
                 onChange={(v) => setF('dossier_id', v)}

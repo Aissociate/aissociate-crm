@@ -137,7 +137,7 @@ export function definitionsMetier(ctx: CtxMetier, tool: Tool): void {
   }
   if (on("devis") && ctx.finances) {
     tool("proposer_creation_devis",
-      "Propose de créer un devis en brouillon (numéro attribué automatiquement, TVA exonérée comme les devis du CRM). Rattaché au dossier client du contact (créé si besoin). Prix : partir du catalogue (catalogue_formations) sauf indication contraire.",
+      "Propose de créer un devis en brouillon (numéro attribué automatiquement, TVA exonérée comme les devis du CRM). Rattaché au dossier client du contact s'il existe ; sinon le dossier s'ouvrira à son inscription à une session (n'en propose pas la création, sauf demande explicite). Prix : partir du catalogue (catalogue_formations) sauf indication contraire.",
       {
         contact_id: { type: "string" }, objet: { type: "string" },
         lignes: { type: "array", items: ligneDevis },
@@ -636,7 +636,14 @@ async function envoyerMail(
   return null;
 }
 
-/** Dossier client unique par (contact, formation) — miroir de ensureDossierClient. */
+/** Dossier existant du contact, sans jamais en créer — miroir de trouverDossierClient. */
+async function trouverDossier(db: SupabaseClient, contactId: string, formationId: string | null): Promise<string | null> {
+  const { data } = await db.from("dossiers").select("id, formation_id").eq("contact_id", contactId);
+  const liste = (data ?? []) as { id: string; formation_id: string | null }[];
+  return (liste.find((d) => (d.formation_id ?? null) === formationId) ?? (liste.length === 1 ? liste[0] : null))?.id ?? null;
+}
+
+/** Ouvre un dossier à la demande de l'utilisateur : un par (contact, formation), l'existant est réutilisé. */
 async function assurerDossier(db: SupabaseClient, contactId: string, formationId: string | null, financeurId: string | null): Promise<{ id: string; cree: boolean } | { erreur: string }> {
   let q = db.from("dossiers").select("id").eq("contact_id", contactId);
   q = formationId ? q.eq("formation_id", formationId) : q.is("formation_id", null);
@@ -699,14 +706,13 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
     }
     case "proposer_creation_devis": {
       const contactId = String(a.contact_id);
-      const dossier = await assurerDossier(db, contactId, str(a.formation_id), str(a.financeur_id));
-      if ("erreur" in dossier) return { ok: false, erreur: dossier.erreur };
+      const dossierId = await trouverDossier(db, contactId, str(a.formation_id));
       const { data: c } = await db.from("contacts").select("entreprise_id").eq("id", contactId).maybeSingle();
       const lignes = (Array.isArray(a.lignes) ? a.lignes : []) as Record<string, unknown>[];
       const total = lignes.reduce((t, l) => t + (num(l.quantite) ?? 1) * (num(l.prix_unitaire_ht) ?? 0), 0);
       const { data: devis, error } = await db.from("devis").insert({
         contact_id: contactId, entreprise_id: c?.entreprise_id ?? null, financeur_id: str(a.financeur_id),
-        dossier_id: dossier.id, date_emission: aujourdhui(), date_validite: str(a.date_validite) ?? plusJours(30),
+        dossier_id: dossierId, date_emission: aujourdhui(), date_validite: str(a.date_validite) ?? plusJours(30),
         objet: String(a.objet), conditions: str(a.conditions) ?? "Règlement à 30 jours. Acompte de 30 % à la commande.",
         statut: "brouillon", tva_exoneree: true, tva_taux: 0, total_ht: total, total_tva: 0, total_ttc: total,
         owner_id: await moi(db),
@@ -722,7 +728,7 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
         const r = await appelFonction(x, "generate-devis", { devisId: devis.id });
         pdf = r.ok ? "généré" : `échec (${r.erreur})`;
       }
-      return { ok: true, entite: "devis", entite_id: devis.id, resultat: { numero: devis.numero, dossier_id: dossier.id, dossier_cree: dossier.cree, ...(pdf ? { pdf } : {}) } };
+      return { ok: true, entite: "devis", entite_id: devis.id, resultat: { numero: devis.numero, dossier_id: dossierId, ...(pdf ? { pdf } : {}) } };
     }
     case "proposer_maj_statut_devis": {
       const { error } = await db.from("devis").update({ statut: String(a.statut) }).eq("id", String(a.devis_id));

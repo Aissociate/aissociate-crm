@@ -115,16 +115,23 @@ describe('outils métier', () => {
     expect(db.tables.session_participants).toHaveLength(1);
   });
 
-  it('crée le devis, ses lignes et le dossier client manquant', async () => {
+  it('crée le devis et ses lignes sans ouvrir de dossier', async () => {
     const db = fauxDb({ contacts: [{ id: 'c1', nom: 'Martin', prenom: 'Cyril', entreprise_id: null }] });
     const r = await executerMetier(exec(db), 'proposer_creation_devis', {
       contact_id: 'c1', objet: 'Formation IA',
       lignes: [{ designation: 'Formation', quantite: 2, prix_unitaire_ht: 500 }, { designation: 'Support', quantite: 1, prix_unitaire_ht: 100 }],
     });
-    expect(r).toMatchObject({ ok: true, entite: 'devis', resultat: { dossier_cree: true } });
+    expect(r).toMatchObject({ ok: true, entite: 'devis', resultat: { dossier_id: null } });
+    expect(db.tables.dossiers ?? []).toHaveLength(0);
     expect(db.tables.devis[0]).toMatchObject({ statut: 'brouillon', total_ht: 1100, tva_exoneree: true, contact_id: 'c1' });
     expect(db.tables.devis_lignes).toHaveLength(2);
-    expect(db.tables.dossier_pieces.length).toBeGreaterThan(5);
+  });
+
+  it('rattache le devis au dossier existant du contact', async () => {
+    const db = fauxDb({ contacts: [{ id: 'c1', nom: 'Martin', prenom: 'Cyril' }], dossiers: [{ id: 'dos1', contact_id: 'c1', formation_id: 'f1' }] });
+    await executerMetier(exec(db), 'proposer_creation_devis', { contact_id: 'c1', objet: 'Formation IA', lignes: [{ designation: 'Formation', prix_unitaire_ht: 500 }] });
+    expect(db.tables.devis[0]).toMatchObject({ dossier_id: 'dos1' });
+    expect(db.tables.dossiers).toHaveLength(1);
   });
 
   describe('convocations', () => {
