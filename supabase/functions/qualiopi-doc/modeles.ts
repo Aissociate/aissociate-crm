@@ -17,6 +17,8 @@ export type DonneesDoc = {
   jours: string[];
   /** Heures émargées « présent » par le stagiaire (certificat de réalisation). */
   heuresRealisees?: number | null;
+  /** Présence du stagiaire, seulement quand son émargement est complet (attestation). */
+  presence?: { jours: string[]; heures: number } | null;
 };
 export type Paragraphe = { gras?: string; texte: string };
 export type Bloc =
@@ -211,17 +213,29 @@ export function modeleDocument(type: string, d: DonneesDoc): Modele | null {
           blocContact(d.org),
         ],
       };
-    case "attestation_fin":
+    case "attestation_fin": {
+      // Émargement complet : les dates et les heures sont celles où le stagiaire
+      // était présent. Sinon, celles de la session validée au calendrier.
+      const presence = d.presence?.jours.length ? d.presence : null;
+      const jours = presence?.jours ?? d.jours;
+      const premier = jours[0] ?? c.debut, dernier = jours[jours.length - 1] ?? c.fin;
+      const periode = premier === dernier ? `le ${dateLongue(premier)}` : `du ${dateLongue(premier)} au ${dateLongue(dernier)}`;
       return {
-        titre: "Attestation de fin de formation", signature: true,
+        titre: "Attestation de formation", signature: true,
         blocs: [
-          { type: "tableau", lignes: [["Bénéficiaire", benef], ["Formation", c.intitule], ["Dates", c.dates], ["Durée", c.duree], ["Modalité", majuscule(c.modalite)], ["Lieu", c.lieu]] },
-          { type: "section", titre: "Attestation", paragraphes: [{ texte: `Je soussigné(e), représentant l'organisme de formation ${c.orgNom}, atteste que ${appellation(d.participant)} a suivi l'action de formation mentionnée ci-dessus, du ${dateLongue(c.debut)} au ${dateLongue(c.fin)}.` }] },
+          { type: "tableau", lignes: [
+            ["Bénéficiaire", benef], ["Formation", c.intitule], ["Nature de l'action", "Action de formation"],
+            ["Dates", datesLisibles(jours)], [presence ? "Durée prévue" : "Durée", c.duree],
+            ...(presence ? [["Durée suivie", `${heures(presence.heures)} (d'après les feuilles d'émargement)`] as [string, string]] : []),
+            ["Modalité", majuscule(c.modalite)], ["Lieu", c.lieu], ["Formateur", c.formateur],
+          ] },
+          { type: "section", titre: "Attestation", paragraphes: [{ texte: `Je soussigné(e), représentant l'organisme de formation ${c.orgNom}${d.org.nda ? ` (déclaration d'activité n° ${d.org.nda})` : ""}, atteste que ${appellation(d.participant)} a suivi l'action de formation mentionnée ci-dessus, ${periode}${presence ? `, pour une durée de ${heures(presence.heures)}` : ""}.` }] },
           ...(c.objectifs ? [{ type: "section" as const, titre: "Objectifs de la formation", paragraphes: [{ texte: c.objectifs }] }] : []),
           { type: "section", titre: "Évaluation des acquis", paragraphes: [{ texte: "Les acquis ont été évalués au cours de la formation (QCM et mises en pratique). Les résultats figurent dans le dossier du stagiaire." }] },
           { type: "section", titre: "Fait pour servir et valoir ce que de droit", paragraphes: [{ texte: `Fait à ${c.villeSignature}, le ${dateLongue(c.fin)}.` }, { texte: "Signature et cachet de l'organisme :" }] },
         ],
       };
+    }
     case "certificat_realisation": {
       const realise = d.heuresRealisees != null && d.heuresRealisees > 0 ? heures(d.heuresRealisees) : null;
       return {

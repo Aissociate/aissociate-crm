@@ -14,13 +14,20 @@
 // retouche la proposition) ne peut joindre qu'un fichier qu'il voit déjà.
 // Un devis ou un document créé par une action validée dans la conversation est
 // donc joignable dès que son PDF existe.
+//
+// L'attestation de formation n'est pas joignable ici : elle ne part que si
+// l'émargement est complet, par la fonction attestation-formation.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
+import { TYPE_ATTESTATION } from "../attestation.ts";
 
 export type PieceJointe = { cle: string; nom: string; origine: string };
 type Resolue = PieceJointe & { bucket: string; valeur: string };
 type Ligne = Record<string, unknown>;
 
 const MAX_PJ = 10;
+const estAttestation = (src: string, r: Ligne) => src === "qualiopi" && r.type_doc === TYPE_ATTESTATION;
+/** À ajouter au refus d'une clé : l'attestation de formation a son propre envoi. */
+export const NOTE_ATTESTATION = "L'attestation de formation ne se joint pas à un e-mail libre : elle s'envoie depuis la page Émargement ou avec proposer_envoi_attestation, une fois l'émargement complet.";
 
 // Le libellé ne porte pas l'extension : on la reprend du fichier stocké pour
 // que la pièce s'ouvre correctement chez le destinataire.
@@ -144,6 +151,7 @@ export async function listerPiecesJointes(
   ]);
   // Pièces du stagiaire lui-même et pièces communes à la session ; sans contact précisé, toutes celles des sessions du dossier.
   const qualiopiVisibles = ((qualiopi.data ?? []) as Ligne[])
+    .filter((r) => !estAttestation("qualiopi", r))
     .filter((r) => !a.contact_id || !r.participant_id || participantIds.includes(String(r.participant_id)));
   const liste: PieceJointe[] = ([
     ["devis", devis], ["facture", factures], ["plan", planPdfs], ["qualiopi", { data: qualiopiVisibles }], ["piece", pieces], ["coffre", coffre], ["document", docs],
@@ -165,7 +173,7 @@ async function resoudre(db: SupabaseClient, cles: string[]): Promise<{ ok: Resol
   await Promise.all([...parSource].map(async ([src, ids]) => {
     const s = SOURCES[src];
     const { data } = await db.from(s.table).select(s.select).in("id", ids);
-    for (const r of (data ?? []) as unknown as Ligne[]) if (r.fichier_url) trouvees.set(`${src}:${r.id}`, enPiece(src, r));
+    for (const r of (data ?? []) as unknown as Ligne[]) if (r.fichier_url && !estAttestation(src, r)) trouvees.set(`${src}:${r.id}`, enPiece(src, r));
   }));
   return {
     ok: uniques.map((k) => trouvees.get(k)).filter((x): x is Resolue => !!x),
@@ -186,7 +194,7 @@ export async function decrirePiecesJointes(db: SupabaseClient, cles: unknown): P
 export async function piecesPourEnvoi(db: SupabaseClient, pieces: unknown): Promise<{ filename: string; url: string }[] | { erreur: string }> {
   if (!Array.isArray(pieces) || !pieces.length) return [];
   const { ok, rejetees } = await resoudre(db, clesDe(pieces));
-  if (rejetees.length) return { erreur: `Pièce(s) jointe(s) introuvable(s) ou sans fichier : ${rejetees.join(", ")}. Retirez-les puis validez à nouveau.` };
+  if (rejetees.length) return { erreur: `Pièce(s) jointe(s) introuvable(s) ou sans fichier : ${rejetees.join(", ")}. Retirez-les puis validez à nouveau.${rejetees.some((c) => c.startsWith("qualiopi:")) ? ` ${NOTE_ATTESTATION}` : ""}` };
   const out: { filename: string; url: string }[] = [];
   for (const r of ok) {
     if (/^https?:\/\//i.test(r.valeur)) { out.push({ filename: r.nom, url: r.valeur }); continue; }

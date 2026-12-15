@@ -10,6 +10,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import PizZip from "npm:pizzip@3.1.7";
 import Docxtemplater from "npm:docxtemplater@3.50.0";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { TYPE_ATTESTATION } from "../_shared/attestation.ts";
+import { chargerAttestations } from "../_shared/attestation_donnees.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -74,6 +76,13 @@ Deno.serve(async (req: Request) => {
     const { data: doc } = await sb.from("qualiopi_dossier_docs").select("*").eq("id", docId).maybeSingle();
     if (!doc) return json({ error: "Document introuvable" }, 404);
 
+    // Même règle que le PDF (qualiopi-doc) : session validée au calendrier et terminée.
+    if (doc.type_doc === TYPE_ATTESTATION) {
+      const etat = (await chargerAttestations(sb, doc.session_id))?.participants.find((p) => p.id === doc.participant_id)?.etat;
+      if (!etat) return json({ error: "Attestation : stagiaire ou session introuvable." }, 404);
+      if (etat.blocageProduction) return json({ error: `Attestation impossible : ${etat.blocageProduction}.` }, 409);
+    }
+
     const { data: modele } = await sb.from("qualiopi_modeles_doc")
       .select("fichier_url, actif").eq("type_doc", doc.type_doc).maybeSingle();
     if (!modele?.actif || !modele.fichier_url) return json({ error: "no_model" }, 409);
@@ -124,7 +133,7 @@ Deno.serve(async (req: Request) => {
     if (upErr) return json({ error: upErr.message }, 500);
 
     await sb.from("qualiopi_dossier_docs").update({
-      fichier_url: path, statut: "genere", genere_at: new Date().toISOString(),
+      fichier_url: path, statut: doc.type_doc === TYPE_ATTESTATION && doc.statut === "envoye" ? "envoye" : "genere", genere_at: new Date().toISOString(),
     }).eq("id", docId);
 
     return json({ ok: true, path, mode: "publipostage" });

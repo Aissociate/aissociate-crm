@@ -203,6 +203,95 @@ describe('outils métier', () => {
     });
   });
 
+  describe('attestation de formation', () => {
+    const tables = () => ({
+      sessions_formation: [{ id: 's1', titre: 'IA au quotidien', date_debut: '2026-01-12T05:00:00Z', date_fin: '2026-01-12T13:00:00Z', statut: 'valide' }],
+      session_participants: [
+        { id: 'p1', session_id: 's1', contact_id: 'c1', nom: 'Martin', prenom: 'Cyril', email: 'cyril@exemple.re' },
+        { id: 'p2', session_id: 's1', contact_id: 'c2', nom: 'Hoarau', prenom: 'Marie', email: 'marie@exemple.re' },
+      ],
+      emargement_creneaux: [
+        { id: 'm', session_id: 's1', date: '2026-01-12', demi_journee: 'matin', heures: 3.5 },
+        { id: 'a', session_id: 's1', date: '2026-01-12', demi_journee: 'apres_midi', heures: 3.5 },
+      ],
+      emargement_signatures: [
+        { id: 'x1', creneau_id: 'm', participant_id: 'p1', statut: 'present' },
+        { id: 'x2', creneau_id: 'a', participant_id: 'p1', statut: 'present' },
+        { id: 'x3', creneau_id: 'm', participant_id: 'p2', statut: 'present' },
+      ],
+      qualiopi_dossier_docs: [
+        { id: 'l1', session_id: 's1', participant_id: 'p1', type_doc: 'attestation_fin', libelle: 'Attestation', fichier_url: 's1/a.pdf', bucket: 'qualiopi' },
+        { id: 'l2', session_id: 's1', participant_id: 'p2', type_doc: 'attestation_fin' },
+      ],
+    });
+    const OUTIL = 'proposer_envoi_attestation';
+
+    it("n'accepte l'envoi que pour un émargement complet, et dit ce qui manque", async () => {
+      const db = fauxDb(tables());
+      expect(await decrireMetier(ctx(db), OUTIL, { session_id: 's1', participant_ids: ['p1'] })).toContain('Cyril Martin <cyril@exemple.re>');
+      expect(await decrireMetier(ctx(db), OUTIL, { session_id: 's1', participant_ids: ['p1', 'p2'] }))
+        .toEqual({ erreur: expect.stringMatching(/Marie Hoarau \(émargement incomplet : 12\/01\/2026 après-midi\)/) });
+      expect(await decrireMetier(ctx(db), OUTIL, { session_id: 's1', participant_ids: [] })).toEqual({ erreur: expect.stringContaining('participant_ids') });
+      expect(await decrireMetier(ctx(db), OUTIL, { session_id: 's1', participant_ids: ['c1'] })).toEqual({ erreur: expect.stringContaining('inconnu') });
+    });
+
+    it('signale une attestation déjà envoyée et un stagiaire sans e-mail', async () => {
+      const t = tables();
+      Object.assign(t.qualiopi_dossier_docs[0], { statut: 'envoye' });
+      expect(await decrireMetier(ctx(fauxDb(t)), OUTIL, { session_id: 's1', participant_ids: ['p1'] })).toContain('déjà envoyée');
+      Object.assign(t.session_participants[0], { email: null });
+      expect(await decrireMetier(ctx(fauxDb(t)), OUTIL, { session_id: 's1', participant_ids: ['p1'] })).toEqual({ erreur: expect.stringContaining("pas d'adresse e-mail") });
+    });
+
+    it('refuse une session seulement envisagée, pour produire comme pour envoyer', async () => {
+      const t = tables();
+      t.sessions_formation[0].statut = 'envisage';
+      expect(await decrireMetier(ctx(fauxDb(t)), OUTIL, { session_id: 's1', participant_ids: ['p1'] })).toEqual({ erreur: expect.stringContaining('envisagée') });
+      expect(await decrireMetier(ctx(fauxDb(t)), 'proposer_generation_document', { type: 'attestation_formation', session_id: 's1' }))
+        .toEqual({ erreur: expect.stringContaining('envisagée') });
+    });
+
+    it('envoie un stagiaire par appel, et rapporte les échecs sans cacher les envois', async () => {
+      const appels: { url: string; corps: Record<string, unknown> }[] = [];
+      globalThis.fetch = (async (url: string, init: { body: string }) => {
+        const corps = JSON.parse(init.body);
+        appels.push({ url, corps });
+        const ok = corps.participant_id === 'p1';
+        return { ok, status: ok ? 200 : 409, json: async () => (ok ? { ok: true, envoye_a: 'cyril@exemple.re' } : { error: 'émargement incomplet' }) } as Response;
+      }) as unknown as typeof fetch;
+      const r = await executerMetier(exec(fauxDb(tables())), OUTIL, { session_id: 's1', participant_ids: ['p1', 'p2'] });
+      expect(appels.map((a) => a.url)).toEqual(Array(2).fill('http://local/functions/v1/attestation-formation'));
+      expect(appels[0].corps).toMatchObject({ session_id: 's1', participant_id: 'p1', origine: 'ia_assistant' });
+      expect(r).toMatchObject({ ok: true, resultat: { envoyes: ['cyril@exemple.re'], echecs: [expect.stringContaining('émargement incomplet')] } });
+      expect(planAnnulation(OUTIL, {}, { entite: 'sessions_formation', entite_id: 's1' }, []).possible).toBe(false);
+    });
+
+    it('produit les attestations demandées sans les envoyer', async () => {
+      const urls: string[] = [];
+      globalThis.fetch = (async (url: string) => {
+        urls.push(url);
+        return { ok: true, status: 200, json: async () => ({ ok: true, path: 's1/a.pdf' }) } as Response;
+      }) as unknown as typeof fetch;
+      const args = { type: 'attestation_formation', session_id: 's1', contact_ids: ['c1'] };
+      expect(await decrireMetier(ctx(fauxDb(tables())), 'proposer_generation_document', args)).toContain('Cyril Martin');
+      const r = await executerMetier(exec(fauxDb(tables())), 'proposer_generation_document', args);
+      expect(urls).toEqual(['http://local/functions/v1/qualiopi-doc']);
+      expect(r).toMatchObject({ ok: true, resultat: { attestations: [{ participant_id: 'p1' }] } });
+    });
+
+    it("ne se joint jamais à un e-mail libre, même avec un fichier", async () => {
+      const db = client(fauxDb(tables()));
+      expect(await listerPiecesJointes(db, { contact_id: 'c1' })).toEqual([]);
+      expect((await decrirePiecesJointes(db, ['qualiopi:l1'])).rejetees).toEqual(['qualiopi:l1']);
+    });
+
+    it("dit dans la fiche de session qui peut la recevoir", async () => {
+      const f = await lireMetier(ctx(fauxDb(tables())), 'fiche_session', { session_id: 's1' }) as { participants: { id: string; attestation: unknown }[] };
+      expect(f.participants.find((p) => p.id === 'p1')?.attestation).toMatchObject({ envoi_possible: true, heures_presence: 7 });
+      expect(f.participants.find((p) => p.id === 'p2')?.attestation).toMatchObject({ envoi_possible: false, emargement: '1/2 demi-journées' });
+    });
+  });
+
   describe('pièces jointes du dossier Qualiopi', () => {
     const tables = {
       session_participants: [
