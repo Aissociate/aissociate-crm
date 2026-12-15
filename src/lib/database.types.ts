@@ -100,6 +100,31 @@ export type NewsletterQueue = {
 export type ContactAction = {
   id: string; contact_id: string; date_action: string; heure_action: string | null; type: string; description: string;
   faite: boolean; auteur_id: string | null; created_at: string;
+  /** Vide : responsable du contact, sinon son propriétaire. */
+  assigne_a?: string | null;
+  duree_min?: number | null;
+  /** Heure convenue avec le contact : bloque le créneau dans l'agenda. */
+  heure_ferme?: boolean;
+};
+export type AgendaStatut = 'envisage' | 'valide' | 'realise' | 'non_realise';
+export type AgendaMotif = 'client_absent' | 'annule_client' | 'annule_nous' | 'reporte' | 'empechement' | 'autre';
+export type AgendaType = 'decouverte' | 'presentation' | 'signature' | 'suivi' | 'reunion' | 'partenaire' | 'absence' | 'rdv_perso';
+export type AgendaCanal = 'sur_place' | 'visio' | 'telephone';
+/** Rendez-vous, réunion ou absence. Les formations restent dans `sessions_formation`. */
+export type AgendaEvenement = Timestamps & {
+  id: string; type: AgendaType; titre: string; debut: string; fin: string; journee_entiere: boolean;
+  profile_id: string; participants: string[]; contact_id: string | null;
+  canal: AgendaCanal | null; lieu: string | null; lien_visio: string | null;
+  statut: AgendaStatut; motif: AgendaMotif | null; motif_detail: string | null;
+  confirme_client_at: string | null; reporte_de: string | null; notes: string | null; created_by: string | null;
+};
+/** Ligne de l'agenda unifié (RPC agenda_periode) : détail vide quand `visible` est faux. */
+export type AgendaLigne = {
+  source: 'evenement' | 'session' | 'action'; id: string; profils: string[];
+  famille: 'formation' | 'rdv_client' | 'telephone' | 'tache' | 'interne' | 'personnel';
+  type: string | null; titre: string; debut: string; fin: string; journee_entiere: boolean; heure_fixe: boolean;
+  statut: AgendaStatut; motif: AgendaMotif | null; bloquant: boolean; a_qualifier: boolean; visible: boolean;
+  contact_id: string | null; contact_nom: string | null; canal: AgendaCanal | null; lieu: string | null; lien_visio: string | null;
 };
 export type Opportunite = Timestamps & {
   id: string; titre: string; contact_id: string | null; entreprise_id: string | null;
@@ -215,6 +240,8 @@ export type SessionFormation = Timestamps & {
   date_debut: string; date_fin: string | null; lieu: string | null; modalite: string;
   /** Salle de visioformation (Jitsi Meet par défaut), pour le distanciel et le mixte. */
   lien_visio?: string | null;
+  /** Absents tant que la migration agenda_socle n'est pas appliquée. */
+  statut?: AgendaStatut; motif?: AgendaMotif | null; motif_detail?: string | null;
   formateur: string | null; formateur_id: string | null; couleur: string; notes: string | null;
   created_by: string | null;
 };
@@ -592,6 +619,7 @@ export type Database = {
       blog_articles: TableShape<BlogArticle>;
       blog_categories: TableShape<BlogCategory>;
       contact_actions: TableShape<ContactAction>;
+      agenda_evenements: TableShape<AgendaEvenement>;
       contact_documents: TableShape<ContactDocument>;
       conseiller_documents: TableShape<ConseillerDocument>;
       candidat_documents: TableShape<CandidatDocument>;
@@ -624,6 +652,12 @@ export type Database = {
     };
     Views: EmptyMap;
     Functions: {
+      agenda_periode: { Args: { p_debut: string; p_fin: string; p_profil?: string | null }; Returns: AgendaLigne[] };
+      agenda_conflits: {
+        Args: { p_profils: string[]; p_debut: string; p_fin: string; p_sauf?: string | null };
+        Returns: Pick<AgendaLigne, 'id' | 'source' | 'profils' | 'titre' | 'debut' | 'fin' | 'statut'>[];
+      };
+      agenda_reporter: { Args: { p_id: string; p_debut: string; p_fin: string; p_detail?: string | null }; Returns: string };
       qualiopi_prepare_session: { Args: { p_session: string }; Returns: undefined };
       /** Compteurs de trafic par fenêtre [debut, fin) — évite de rapatrier page_views. */
       dashboard_visiteurs: {
