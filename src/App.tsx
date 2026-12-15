@@ -29,6 +29,7 @@ const Calendrier = lazy(() => import('@/pages/Calendrier'));
 const Emargement = lazy(() => import('@/pages/Emargement'));
 const Formateurs = lazy(() => import('@/pages/Formateurs'));
 const Documents = lazy(() => import('@/pages/Documents'));
+const Images = lazy(() => import('@/pages/Images'));
 const Qualiopi = lazy(() => import('@/pages/Qualiopi'));
 const Messagerie = lazy(() => import('@/pages/Messagerie'));
 const Assistant = lazy(() => import('@/pages/Assistant'));
@@ -150,6 +151,7 @@ export default function App() {
         <Route path="/emargement" element={<Emargement />} />
         <Route path="/formateurs" element={<Formateurs />} />
         <Route path="/documents" element={<Documents />} />
+        <Route path="/images" element={<Images />} />
         <Route path="/qualiopi" element={<Qualiopi />} />
         <Route path="/positionnement" element={<Positionnement />} />
         <Route path="/evaluations" element={<Evaluations />} />
