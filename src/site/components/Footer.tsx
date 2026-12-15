@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Mail, MapPin, Phone } from 'lucide-react';
 import { Logo } from '@/components/Logo';
+import { ouvrirGestionCookies } from '@/lib/consentement';
 
 // Même langage visuel que la page /agents-ia : fond neutral-950, orange plein, angles doux.
 const SERVICES = [
@@ -65,6 +66,7 @@ export default function Footer() {
             <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">Liens utiles</p>
             <ul className="mt-4 space-y-2.5 text-sm text-neutral-300">
               {LEGAL.map((l) => <li key={l.to}><Link to={l.to} className="transition-colors hover:text-white">{l.label}</Link></li>)}
+              <li><button type="button" onClick={() => ouvrirGestionCookies()} className="transition-colors hover:text-white">Gérer les cookies</button></li>
             </ul>
             <a
               href="https://certifopac.fr/qualiopi/certification/verification/?siren=995220407#webApp"

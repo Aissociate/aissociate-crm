@@ -4,15 +4,18 @@
  * L'application est une SPA qui sert aussi le CRM, le Studio et les pages à
  * jeton. Le pixel lit le texte des boutons et les champs de formulaire : chargé
  * sur ces écrans, il enverrait à Meta des noms de contacts et des e-mails
- * (constaté le 15/12/2026 sur /calendrier). D'où trois règles :
+ * (constaté le 15/12/2026 sur /calendrier). D'où quatre règles :
  *
  *  1. le script n'est plus dans index.html : il est chargé depuis SiteFrame, et
  *     seulement si l'adresse figure dans la liste blanche ci-dessous ;
  *  2. une fois en mémoire il ne peut plus être retiré : passer du site au CRM
  *     recharge la page avant d'afficher l'écran (cf. GardePixel) ;
  *  3. sur le site, la collecte automatique (clics, métadonnées, changements
- *     d'adresse) est coupée : seul notre PageView part.
+ *     d'adresse) est coupée : seul notre PageView part ;
+ *  4. rien ne se charge sans l'accord du visiteur (cf. consentement.ts).
  */
+
+import { choixCookies } from './consentement';
 
 const PIXEL_ID = '552188931169395';
 
@@ -100,8 +103,38 @@ function chargerPixel(): void {
   fbq('init', PIXEL_ID);
 }
 
-/** Compte la vue d'une page du site ; charge le pixel au premier appel. */
+/**
+ * Supprime ce que le pixel a déposé. Meta pose ses cookies sur le domaine le plus
+ * large possible (.aissociate.re), qu'il faut redonner à l'identique pour les
+ * effacer, et garde aussi la page de provenance dans le stockage local.
+ */
+export function supprimerTracesMeta(): void {
+  const parties = window.location.hostname.split('.');
+  const domaines = ['', ...parties.map((_, i) => `; domain=.${parties.slice(i).join('.')}`)];
+  for (const nom of ['_fbp', '_fbc']) {
+    for (const domaine of domaines) document.cookie = `${nom}=; Max-Age=0; path=/${domaine}`;
+  }
+  try {
+    for (const cle of ['lastExternalReferrer', 'lastExternalReferrerTime']) localStorage.removeItem(cle);
+  } catch { /* stockage bloqué : rien n'a pu y être écrit */ }
+}
+
+/** Après un refus : efface ses traces et, si le script est en mémoire, recharge la page pour l'en retirer. */
+export function retirerPixel(): void {
+  supprimerTracesMeta();
+  if (pixelCharge()) window.location.reload();
+}
+
+/**
+ * Compte la vue d'une page du site ; charge le pixel au premier appel.
+ * Sans accord, ne charge rien et efface les traces restantes (accord expiré, ou
+ * visite antérieure au bandeau).
+ */
 export function suivrePagePixel(pathname: string): void {
+  if (choixCookies() !== 'accepte') {
+    supprimerTracesMeta();
+    return;
+  }
   if (!estPagePublique(pathname)) return;
   if (!pixelCharge()) {
     if (vientDUnePagePrivee(document.referrer, window.location.origin)) return;
