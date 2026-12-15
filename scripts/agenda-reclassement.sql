@@ -24,6 +24,8 @@ insert into reclasser (id, type, qui, statut, journee, debut, fin, contact_id) v
   ('bca10cf1-ec5b-425e-97a5-2f004bdce04d', 'absence', 'createur', 'realise', false, null, '2026-09-22 10:30', null),
   ('13c5f680-5b30-4eef-872c-5ccbb982928c', 'absence', 'benjamin', 'realise', true, '2026-10-19 00:00', '2026-11-26 00:00', null),
   ('4a5ded2a-83a0-47e1-8358-55bd307513cd', 'absence', 'smb',      'valide',  false, '2026-12-15 08:30', '2026-12-15 10:00', null),
+  ('72ed834b-c0d6-43db-91ef-90beb853be7d', 'absence', 'smb',      'realise', false, null, null, null),
+  ('f91eefa9-f069-4daa-9f83-e129cde96a5d', 'absence', 'benjamin', 'valide',  true, '2027-01-11 00:00', '2027-01-27 00:00', null),
   -- Rendez-vous et réunions : « validé ». Les passés arrivent dans « À qualifier ».
   ('556c40f1-24b4-4dd6-acc5-678839667190', 'suivi',      'createur', 'valide', false, null, null, 'bdc4a7ac-0a86-43a3-af45-baec3df8adb0'),
   ('82b4f222-3dae-4bb9-a3b3-8a2dd82ce412', 'decouverte', 'createur', 'valide', false, null, null, null),
@@ -31,9 +33,6 @@ insert into reclasser (id, type, qui, statut, journee, debut, fin, contact_id) v
   ('d7a39614-f103-407c-9716-9a7eeb611a0b', 'partenaire', 'createur', 'valide', false, null, null, null),
   ('e81c02be-4d6f-4714-9da6-f8f92ee666ac', 'partenaire', 'createur', 'valide', false, null, null, null),
   ('5e867666-61c9-415c-a349-5fe7507d0a3e', 'partenaire', 'createur', 'valide', false, null, null, null);
-  -- EN ATTENTE DE RÉPONSE, laissées telles quelles :
-  --   f91eefa9-f069-4daa-9f83-e129cde96a5d  voyage du 11 au 26 janvier : absence ? de qui ?
-  --   72ed834b-c0d6-43db-91ef-90beb853be7d  12/11 à 10 h : client ou personnel ?
 
 do $$
 declare
