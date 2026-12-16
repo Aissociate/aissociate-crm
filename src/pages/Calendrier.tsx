@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type MouseEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, type MouseEvent } from 'react';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   addMonths, addWeeks, addDays, isSameMonth, isSameDay, format, parseISO,
@@ -7,7 +7,7 @@ import {
 import { fr } from 'date-fns/locale';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User,
+  ChevronLeft, ChevronRight, Plus, Trash2, Users, MapPin, Clock, CalendarDays, User, CircleHelp,
   Phone, Mail, CalendarClock, CalendarOff, ListTodo, Check, Video, Copy, ExternalLink, RefreshCw, FolderOpen,
   CircleDashed, Circle, CircleCheck, CircleX,
 } from 'lucide-react';
@@ -18,9 +18,15 @@ import { PageHeader, Button, Modal, Field, Spinner } from '@/components/ui';
 import { MODALITES } from '@/lib/constants';
 import { fullName } from '@/lib/utils';
 import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visio';
-import EvenementAgenda from '@/components/EvenementAgenda';
+import EvenementAgenda, { type DefautEvenement } from '@/components/EvenementAgenda';
+import GrilleJour, { type Colonne } from '@/components/GrilleJour';
+import AQualifier from '@/components/AQualifier';
+import PlacerAction from '@/components/PlacerAction';
 import MenuStatut, { type OptionMenu } from '@/components/MenuStatut';
-import { MOTIFS, STATUTS, TYPE_LABELS, choixStatuts, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '@/lib/agenda';
+import {
+  FAMILLES, MOTIFS, STATUTS, TYPE_LABELS, aujourdhuiReunion, chargeDe, choixStatuts, deReunion, enReunion, estACaser,
+  estDemoSite, jourFerie, jourPlus, libelleStatut, versChamp, vraiConflit, type ActionACaser,
+} from '@/lib/agenda';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import ConversationsContact from '@/components/ConversationsContact';
 import type {
@@ -41,6 +47,7 @@ const VUES: { v: Vue; label: string }[] = [
 ];
 const CLE_VUE = 'calendrier:vue';
 const CLE_ACTIONS = 'calendrier:actions';
+const CLE_EQUIPE = 'calendrier:equipe';
 
 /** Rendez-vous et relances des fiches contacts affichés à côté des sessions. */
 type ActionCal = Pick<ContactAction, 'id' | 'contact_id' | 'date_action' | 'heure_action' | 'type' | 'description' | 'faite'>
@@ -52,11 +59,17 @@ const ICONE_STATUT: Record<AgendaStatut, typeof Phone> = {
 /** Les actions des fiches contacts n'ont que deux états. */
 const STATUTS_ACTION: OptionMenu[] = [{ v: 'a_faire', label: 'À faire' }, { v: 'fait', label: 'Fait' }];
 
+/** « Ajouter » demande d'abord le type ; les sessions sont réservées aux responsables (même règle qu'en base). */
+const choixAjout = (isManager: boolean): OptionMenu[] => [
+  ...(isManager ? [{ v: 'session', label: 'Session de formation' }] : []),
+  ...FAMILLES.map((f) => ({ v: f.label, label: f.label, suite: { titre: f.label, options: f.types } })),
+];
+
 /** Objet du calendrier dont on change le statut. */
 type Cible = { genre: 'session'; o: SessionFormation } | { genre: 'evenement'; o: AgendaLigne } | { genre: 'action'; o: ActionCal };
 const heureAction = (a: ActionCal) => (a.heure_action ? a.heure_action.slice(0, 5) : '');
 const vueInitiale = (): Vue => {
-  try { const v = localStorage.getItem(CLE_VUE); return v === 'semaine' || v === 'jour' ? v : 'mois'; } catch { return 'mois'; }
+  try { const v = localStorage.getItem(CLE_VUE); return v === 'semaine' || v === 'mois' ? v : 'jour'; } catch { return 'jour'; }
 };
 
 type Form = {
@@ -65,10 +78,10 @@ type Form = {
   couleur: string; notes: string; lien_visio: string;
   statut: AgendaStatut; motif: AgendaMotif | '';
 };
-const emptyForm = (day?: Date): Form => ({
+const emptyForm = (day?: Date, heure = '09:00'): Form => ({
   titre: '', formation_id: null, formateur_id: null,
-  debut: day ? `${format(day, 'yyyy-MM-dd')}T09:00` : '',
-  fin: day ? `${format(day, 'yyyy-MM-dd')}T17:00` : '',
+  debut: day ? `${format(day, 'yyyy-MM-dd')}T${heure}` : '',
+  fin: day ? `${format(day, 'yyyy-MM-dd')}T${heure < '17:00' ? '17:00' : '20:00'}` : '',
   lieu: '', modalite: 'presentiel', formateur: '', couleur: COULEURS[0], notes: '', lien_visio: '',
   statut: 'valide', motif: '',
 });
@@ -78,7 +91,7 @@ export default function Calendrier() {
   const [searchParams] = useSearchParams();
   // Ouverture sur le mois d'une session via ?date=YYYY-MM-DD (lien depuis la fiche contact).
   const navigate = useNavigate();
-  const [vue, setVueEtat] = useState<Vue>(vueInitiale);
+  const [vue, setVueEtat] = useState<Vue>(() => (searchParams.get('date') ? 'mois' : vueInitiale()));
   // Rendez-vous et relances des contacts : affichés par défaut, masquables.
   const [voirActions, setVoirActionsEtat] = useState(() => {
     try { return localStorage.getItem(CLE_ACTIONS) !== '0'; } catch { return true; }
@@ -165,28 +178,69 @@ export default function Calendrier() {
   const marquerFaite = async (a: ActionCal, faite = true) => {
     setActions((prev) => prev.map((x) => (x.id === a.id ? { ...x, faite } : x)));
     const { data, error } = await supabase.from('contact_actions').update({ faite }).eq('id', a.id).select('id');
-    if (error || !data?.length) { alert(`Statut non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`); void chargerActions(); }
+    if (error || !data?.length) alert(`Statut non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`);
+    rafraichir();
   };
 
   // Rendez-vous, réunions et absences. `null` : migration de l'agenda pas encore appliquée.
   const profils = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
-  const [evenements, setEvenements] = useState<AgendaLigne[] | null>(null);
-  const [evt, setEvt] = useState<{ initial: AgendaEvenement | null; jour: string; reporter?: boolean } | null>(null);
+  // `lignes` réunit tout (grille du jour) ; mois et semaine ont déjà sessions et actions par ailleurs.
+  const [lignes, setLignes] = useState<AgendaLigne[] | null>([]);
+  const evenements = lignes && lignes.filter((x) => x.source === 'evenement');
+  const demande = useRef(0);
+  const [evt, setEvt] = useState<{ initial: AgendaEvenement | null; jour: string; reporter?: boolean; defaut?: DefautEvenement } | null>(null);
   const chargerEvenements = useCallback(async () => {
+    const n = ++demande.current;
     const { data, error } = await supabase.rpc('agenda_periode', {
       p_debut: deReunion(`${debutPeriode}T00:00`), p_fin: deReunion(`${jourPlus(finPeriode, 1)}T00:00`),
     });
-    // Sessions et actions sont déjà chargées par ailleurs sur cette page.
-    setEvenements(error ? null : (data ?? []).filter((x) => x.source === 'evenement'));
+    // Jours feuilletés vite : seule la dernière demande compte.
+    if (n === demande.current) setLignes(error ? null : data ?? []);
   }, [debutPeriode, finPeriode]);
   useEffect(() => { void chargerEvenements(); }, [chargerEvenements]);
+
+  // Appels et tâches sans heure convenue, jusqu'au jour affiché ; les retards ne sont rappelés qu'aujourd'hui.
+  const [equipe, setEquipeEtat] = useState(() => { try { return localStorage.getItem(CLE_EQUIPE) === '1'; } catch { return false; } });
+  const setEquipe = (v: boolean) => { setEquipeEtat(v); try { localStorage.setItem(CLE_EQUIPE, v ? '1' : '0'); } catch { /* stockage indisponible */ } };
+  const moi = session?.user.id ?? '';
+  const [tousACaser, setTousACaser] = useState<ActionACaser[]>([]);
+  const chargerACaser = useCallback(async () => {
+    const auj = aujourdhuiReunion();
+    let q = supabase.from('contact_actions')
+      .select('id, contact_id, date_action, heure_action, type, description, auteur_id, assigne_a, duree_min, heure_ferme, contacts(nom, prenom, telephone, responsable_id, owner_id)')
+      .eq('faite', false);
+    q = debutPeriode === auj ? q.lte('date_action', auj) : q.eq('date_action', debutPeriode);
+    const { data } = await q.order('date_action', { ascending: false }).limit(1000);
+    setTousACaser(((data ?? []) as unknown as ActionACaser[]).filter(estACaser));
+  }, [debutPeriode]);
+  useEffect(() => { if (vue === 'jour') void chargerACaser(); }, [vue, chargerACaser]);
+  const aCaser = tousACaser.filter((a) => equipe || chargeDe(a) === moi);
+
+  // Ce dont l'heure est passée sans issue connue, et que l'utilisateur peut qualifier.
+  const [passes, setPasses] = useState<AgendaLigne[]>([]);
+  const [voirAQualifier, setVoirAQualifier] = useState(false);
+  const chargerPasses = useCallback(async () => {
+    const { data } = await supabase.rpc('agenda_periode', {
+      p_debut: new Date(Date.now() - 183 * 86400_000).toISOString(), p_fin: new Date().toISOString(),
+    });
+    setPasses((data ?? []).filter((l) => l.a_qualifier && l.visible && l.famille !== 'personnel').reverse());
+  }, []);
+  useEffect(() => { void chargerPasses(); }, [chargerPasses]);
+  const aQualifier = passes.filter((l) => isManager || (l.source !== 'session' && l.profils[0] === moi));
+
+  const rafraichir = () => {
+    void chargerEvenements(); void chargerPasses();
+    if (vue === 'jour') void chargerACaser();
+    if (voirActions) void chargerActions();
+  };
+
   const evenementsOfDay = (day: Date) => (evenements ?? []).filter((e) =>
     enReunion(e.debut) <= endOfDay(day) && enReunion(e.fin) > startOfDay(day));
   const nomsProfils = (ids: string[]) => profils.data.filter((p) => ids.includes(p.id)).map((p) => p.prenom || p.nom).join(', ');
   const ouvrirEvenement = async (e: AgendaLigne, reporter = false) => {
     if (!e.visible) return;
     const { data, error } = await supabase.from('agenda_evenements').select('*').eq('id', e.id).maybeSingle();
-    if (error || !data) { alert(error?.message ?? "Cet événement n'existe plus."); void chargerEvenements(); return; }
+    if (error || !data) { alert(error?.message ?? "Cet événement n'existe plus."); rafraichir(); return; }
     setEvt({ initial: data, jour: versChamp(data.debut).slice(0, 10), reporter });
   };
 
@@ -224,20 +278,92 @@ export default function Calendrier() {
       const { data, error } = await supabase.from('sessions_formation').update(champs).eq('id', id).select('id');
       if (error || !data?.length) { refus(error?.message); return; }
       setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...champs } : s)));
+      rafraichir();
       return;
     }
     const e = cible.o;
     // Reporter demande une nouvelle date : la fiche s'ouvre, prête à être complétée.
-    if (motif === 'reporte' && ouvert(avant.statut)) { await ouvrirEvenement(e, true); return; }
+    if (motif === 'reporte' && ouvert(avant.statut)) { setVoirAQualifier(false); await ouvrirEvenement(e, true); return; }
     // Rouvrir un événement clos reprend son créneau : il peut avoir été occupé depuis.
     if (!ouvert(avant.statut) && ouvert(statut)) {
-      const { data, error } = await supabase.rpc('agenda_conflits', { p_profils: e.profils, p_debut: e.debut, p_fin: e.fin, p_sauf: e.id });
+      const { data: tous, error } = await supabase.rpc('agenda_conflits', { p_profils: e.profils, p_debut: e.debut, p_fin: e.fin, p_sauf: e.id });
+      const data = tous?.filter((c) => vraiConflit(c, e.debut, e.fin));
       if (error ? !confirm(`Disponibilités non vérifiées (${error.message}). Continuer quand même ?`)
         : data?.length && !confirm(`Ce créneau est déjà occupé (${data[0].titre}). Continuer quand même ?`)) return;
     }
     const { data, error } = await supabase.from('agenda_evenements').update(champs).eq('id', e.id).select('id');
     if (error || !data?.length) refus(error?.message);
-    void chargerEvenements();
+    rafraichir();
+  };
+
+  // ── Grille du jour ──
+  /** Objet modifiable derrière une ligne de l'agenda ; null : son statut ne se change pas d'ici. */
+  const cibleDe = (l: AgendaLigne): Cible | null => {
+    if (!l.visible || estDemoSite(l)) return null;
+    if (l.source === 'evenement') return { genre: 'evenement', o: l };
+    if (l.source === 'session') { const s = sessions.find((x) => x.id === l.id); return s ? { genre: 'session', o: s } : null; }
+    return { genre: 'action', o: {
+      id: l.id, contact_id: l.contact_id ?? '', date_action: versChamp(l.debut).slice(0, 10), heure_action: versChamp(l.debut).slice(11),
+      type: l.type ?? '', description: l.titre, faite: l.statut === 'realise', contacts: null,
+    } };
+  };
+  const ouvrirLigne = (l: AgendaLigne) => {
+    if (l.source === 'evenement') { void ouvrirEvenement(l); return; }
+    if (l.source === 'action') { if (l.contact_id) navigate(`/contacts?id=${l.contact_id}`); return; }
+    const s = sessions.find((x) => x.id === l.id);
+    if (s) void openEdit(s);
+  };
+  const personnes = profils.data.filter((p) => p.actif && p.approved).map((p) => ({ id: p.id, nom: p.id === moi ? `${fullName(p.prenom, p.nom)} (moi)` : fullName(p.prenom, p.nom) }));
+  const colonnes: Colonne[] = [
+    ...personnes.filter((p) => equipe || p.id === moi).sort((a, b) => Number(b.id === moi) - Number(a.id === moi))
+      .map((p) => ({ ...p, deposable: isManager || p.id === moi })),
+    ...(lignes?.some((l) => l.source === 'session' && l.profils.length === 0) ? [{ id: null, nom: 'Formations sans formateur', deposable: false }] : []),
+  ];
+  const detailLigne = (l: AgendaLigne) => [
+    l.lieu, l.canal === 'visio' && 'Visio', l.source === 'session' && `${nbInscrits[l.id] ?? 0} participant(s)`,
+  ].filter(Boolean).join(' · ');
+
+  /** Donne une heure convenue à un appel ou une tâche, et le confie à la personne choisie. */
+  const placerAction = async (id: string, profil: string, heure: string, duree?: number) => {
+    const a = tousACaser.find((x) => x.id === id);
+    const l = lignes?.find((x) => x.source === 'action' && x.id === id);
+    if (!a && !l) return;
+    const minutes = duree ?? a?.duree_min ?? (l ? Math.round((Date.parse(l.fin) - Date.parse(l.debut)) / 60_000) : a?.type === 'rdv' ? 60 : 15);
+    const debut = deReunion(`${debutPeriode}T${heure}`);
+    const fin = new Date(Date.parse(debut) + minutes * 60_000).toISOString();
+    const { data: tous, error: e } = await supabase.rpc('agenda_conflits', { p_profils: [profil], p_debut: debut, p_fin: fin, p_sauf: id });
+    const pris = tous?.filter((c) => vraiConflit(c, debut, fin));
+    if (e ? !confirm(`Disponibilités non vérifiées (${e.message}). Placer quand même ?`)
+      : pris?.length && !confirm(`Ce créneau est déjà occupé (${pris[0].titre}). Placer quand même ?`)) return;
+    const { data, error } = await supabase.from('contact_actions').update({
+      date_action: debutPeriode, heure_action: heure, heure_ferme: true,
+      ...(duree ? { duree_min: duree } : {}),
+      ...((a ? chargeDe(a) : l?.profils[0]) !== profil ? { assigne_a: profil } : {}),
+    }).eq('id', id).select('id');
+    if (error || !data?.length) alert(`Non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`);
+    setAPlacer(null);
+    rafraichir();
+  };
+  const sortirAction = async (id: string) => {
+    const { data, error } = await supabase.from('contact_actions').update({ heure_action: null, heure_ferme: false }).eq('id', id).select('id');
+    if (error || !data?.length) alert(`Non enregistré : ${error?.message ?? 'ce contact ne vous est pas attribué.'}`);
+    rafraichir();
+  };
+  const [aPlacer, setAPlacer] = useState<ActionACaser | null>(null);
+
+  // ── « Ajouter » : le type d'abord ──
+  const [ajout, setAjout] = useState<{ x: number; y: number; jour: Date; heure?: string; profil?: string } | null>(null);
+  const fermerAjout = useCallback(() => setAjout(null), []);
+  const ouvrirAjout = (ev: MouseEvent, jour: Date, heure?: string, profil?: string | null) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    // Un conseiller ne remplit que son propre agenda.
+    setAjout({ x: ev.clientX || r.left, y: ev.clientY || r.bottom, jour, heure, profil: isManager && profil ? profil : undefined });
+  };
+  const ajouter = (v: string, sous?: string) => {
+    if (!ajout) return;
+    if (v === 'session') openNew(ajout.jour, ajout.heure);
+    else setEvt({ initial: null, jour: format(ajout.jour, 'yyyy-MM-dd'), defaut: { type: sous as AgendaType, heure: ajout.heure, profil: ajout.profil } });
+    setAjout(null);
   };
 
   /** Pastille de statut, cliquable quand l'utilisateur peut le changer. */
@@ -267,7 +393,7 @@ export default function Calendrier() {
     setParticipants(data ?? []);
   }, []);
 
-  const openNew = (day?: Date) => { setForm(emptyForm(day)); setParticipants([]); setOpen(true); };
+  const openNew = (day?: Date, heure?: string) => { setForm(emptyForm(day, heure)); setParticipants([]); setOpen(true); };
   const openEdit = async (s: SessionFormation) => {
     setForm({
       id: s.id, titre: s.titre, formation_id: s.formation_id, formateur_id: s.formateur_id ?? null,
@@ -306,6 +432,7 @@ export default function Calendrier() {
     }
     setSaving(false);
     void refresh();
+    rafraichir();
   };
 
   const removeSession = async (id: string) => {
@@ -313,6 +440,7 @@ export default function Calendrier() {
     await supabase.from('sessions_formation').delete().eq('id', id);
     setOpen(false);
     void refresh();
+    rafraichir();
   };
 
   const addParticipant = async () => {
@@ -461,12 +589,7 @@ export default function Calendrier() {
           <>
             <Button variant="secondary" onClick={() => navigate('/emargement')}><Check className="h-4 w-4" /> Émargement</Button>
             <Button variant="secondary" onClick={() => navigate('/formateurs')}><User className="h-4 w-4" /> Formateurs</Button>
-            {evenements && (
-              <Button variant="secondary" onClick={() => setEvt({ initial: null, jour: format(vue === 'jour' ? month : new Date(), 'yyyy-MM-dd') })}>
-                <CalendarClock className="h-4 w-4" /> Rendez-vous ou absence
-              </Button>
-            )}
-            <Button onClick={() => openNew(new Date())}><Plus className="h-4 w-4" /> Nouvelle session</Button>
+            <Button onClick={(ev) => ouvrirAjout(ev, vue === 'jour' ? month : new Date())}><Plus className="h-4 w-4" /> Ajouter</Button>
           </>
         }
       />
@@ -478,7 +601,23 @@ export default function Calendrier() {
             <h2 className="min-w-[220px] text-center text-lg font-semibold capitalize text-fg">{titrePeriode}</h2>
             <button onClick={() => decaler(1)} className="rounded-lg p-2 text-muted hover:bg-surface-2"><ChevronRight className="h-5 w-5" /></button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {aQualifier.length > 0 && (
+              <button type="button" onClick={() => setVoirAQualifier(true)} title="Rendez-vous et sessions passés dont l'issue n'est pas notée"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/10 px-2.5 py-1.5 text-sm font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400">
+                <CircleHelp className="h-4 w-4" /> À qualifier ({aQualifier.length})
+              </button>
+            )}
+            {vue === 'jour' && (
+              <div className="flex rounded-lg border border-line p-0.5 text-sm">
+                {[false, true].map((v) => (
+                  <button key={String(v)} onClick={() => setEquipe(v)} aria-pressed={equipe === v}
+                    className={`rounded-md px-3 py-1 font-medium transition ${equipe === v ? 'bg-brand-500/10 text-brand-600 dark:text-brand-400' : 'text-muted hover:text-fg'}`}>
+                    {v ? 'Équipe' : 'Moi'}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex rounded-lg border border-line p-0.5 text-sm">
               {VUES.map(({ v, label }) => (
                 <button key={v} onClick={() => setVue(v)}
@@ -517,17 +656,18 @@ export default function Calendrier() {
                     <div
                       key={day.toISOString()}
                       className={`group bg-surface p-1.5 ${vue === 'semaine' ? 'min-h-[320px]' : 'min-h-[104px]'} ${inMonth ? '' : 'opacity-50'}`}
-                      onDoubleClick={() => openNew(day)}
+                      onDoubleClick={(ev) => ouvrirAjout(ev, day)}
                     >
                       <div className="mb-1 flex items-center justify-between">
                         <button onClick={() => ouvrirJour(day)} title="Voir la journée"
                           className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs hover:ring-2 hover:ring-brand-500/40 ${today ? 'bg-brand-600 font-semibold text-neutral-950' : 'text-muted'}`}>
                           {vue === 'semaine' ? format(day, 'd MMM', { locale: fr }) : format(day, 'd')}
                         </button>
-                        <button onClick={() => openNew(day)} className="rounded p-0.5 text-muted opacity-0 hover:bg-surface-2 hover:text-brand-600 group-hover:opacity-100" title="Ajouter">
+                        <button onClick={(ev) => ouvrirAjout(ev, day)} className="rounded p-0.5 text-muted opacity-0 hover:bg-surface-2 hover:text-brand-600 group-hover:opacity-100" title="Ajouter">
                           <Plus className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                      {jourFerie(format(day, 'yyyy-MM-dd')) && <p className="mb-1 truncate text-[11px] font-medium text-red-600 dark:text-red-400" title="Jour férié">{jourFerie(format(day, 'yyyy-MM-dd'))}</p>}
                       <div className="space-y-1">
                         {items}
                         {vue === 'semaine' && items.length === 0 && <p className="px-1 text-[11px] text-muted/60">—</p>}
@@ -538,100 +678,26 @@ export default function Calendrier() {
               </div>
             )}
 
-            {/* Jour : le détail de chaque session, puis les rendez-vous et relances. */}
-            {vue === 'jour' && (sessionsOfDay(month).length === 0 && actionsOfDay(month).length === 0 && evenementsOfDay(month).length === 0 ? (
-              <div className="rounded-lg border border-dashed border-line py-12 text-center text-sm text-muted" onDoubleClick={() => openNew(month)}>
-                Rien de prévu ce jour-là.
-                <div className="mt-3"><Button variant="secondary" onClick={() => openNew(month)}><Plus className="h-4 w-4" /> Créer une session</Button></div>
-              </div>
+            {/* Jour : une colonne par personne, et ce qui reste à caser. */}
+            {vue === 'jour' && jourFerie(debutPeriode) && <p className="mb-3 text-sm font-medium text-red-600 dark:text-red-400">Jour férié : {jourFerie(debutPeriode)}</p>}
+            {vue === 'jour' && (lignes === null ? (
+              <p role="alert" className="rounded-lg border border-line py-12 text-center text-sm text-muted">L'agenda n'a pas pu être chargé. Rechargez la page.</p>
             ) : (
-              <div className="space-y-5">
-                {sessionsOfDay(month).length > 0 && (
-                  <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Sessions ({sessionsOfDay(month).length})</h3>
-                    <ul className="space-y-2">
-                      {sessionsOfDay(month).map((s) => (
-                        <li key={s.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'session', o: s })}
-                          className={`flex items-stretch gap-2 rounded-lg border border-line bg-surface pr-3 transition hover:bg-surface-2 ${s.statut === 'envisage' ? 'border-dashed' : ''} ${s.statut === 'non_realise' ? 'opacity-60' : ''}`}>
-                          <button onClick={() => openEdit(s)} className="flex min-w-0 flex-1 items-stretch gap-3 text-left">
-                            <span className="w-1.5 shrink-0 rounded-l-lg" style={{ backgroundColor: s.couleur }} />
-                            <span className="w-24 shrink-0 py-3 text-sm font-semibold tabular-nums text-fg">
-                              {repere(s, month)}
-                              {s.date_fin && isSameDay(enReunion(s.date_fin), month) && (
-                                <span className="block text-xs font-normal text-muted">→ {format(enReunion(s.date_fin), 'HH:mm')}</span>
-                              )}
-                            </span>
-                            <span className="min-w-0 flex-1 py-3 pr-3">
-                              <span className="block font-medium text-fg">{s.titre}</span>
-                              <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                                {s.lieu && <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{s.lieu}</span>}
-                                {s.modalite && <span>{s.modalite}</span>}
-                                {lienVisioValide(s.lien_visio) && <span className="flex items-center gap-1"><Video className="h-3.5 w-3.5" />Visio</span>}
-                                {s.formateur && <span className="flex items-center gap-1"><User className="h-3.5 w-3.5" />{s.formateur}</span>}
-                                <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{nbInscrits[s.id] ?? 0} participant(s)</span>
-                              </span>
-                              {s.notes && <span className="mt-1 block line-clamp-2 text-xs text-muted">{s.notes}</span>}
-                            </span>
-                          </button>
-                          {boutonStatut({ genre: 'session', o: s }, true)}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {evenementsOfDay(month).length > 0 && (
-                  <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Agenda ({evenementsOfDay(month).length})</h3>
-                    <ul className="space-y-2">
-                      {evenementsOfDay(month).map((e) => (
-                        <li key={e.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'evenement', o: e })}
-                          className={`flex items-center gap-2 rounded-lg border border-line pr-3 ${e.visible ? 'hover:bg-surface-2' : ''} ${e.statut === 'envisage' ? 'border-dashed' : ''} ${e.statut === 'non_realise' ? 'opacity-60' : ''}`}>
-                          <button onClick={() => void ouvrirEvenement(e)} disabled={!e.visible} className="flex min-w-0 flex-1 items-start gap-3 p-3 text-left">
-                            <span className="w-28 shrink-0 text-sm font-semibold tabular-nums text-fg">
-                              {e.journee_entiere ? 'Journée' : `${format(enReunion(e.debut), 'HH:mm')} → ${format(enReunion(e.fin), 'HH:mm')}`}
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block font-medium text-fg">{nomsProfils(e.profils)} · {e.titre}</span>
-                              <span className="mt-0.5 block text-xs text-muted">
-                                {[e.type && TYPE_LABELS[e.type as AgendaType], e.contact_nom, e.lieu].filter(Boolean).join(' · ')}
-                                {e.a_qualifier && e.visible && <strong className="ml-2 text-amber-600">À qualifier</strong>}
-                              </span>
-                            </span>
-                          </button>
-                          {boutonStatut({ genre: 'evenement', o: e }, true)}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {actionsOfDay(month).length > 0 && (
-                  <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Rendez-vous & relances ({actionsOfDay(month).length})</h3>
-                    <ul className="space-y-2">
-                      {actionsOfDay(month).map((a) => {
-                        const Icone = ICONE_ACTION[a.type] ?? ListTodo;
-                        return (
-                          <li key={a.id} onContextMenu={(ev) => ouvrirMenu(ev, { genre: 'action', o: a })} className={`flex items-start gap-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 ${a.faite ? 'opacity-60' : ''}`}>
-                            <span className="w-14 shrink-0 text-sm font-semibold tabular-nums text-fg">{heureAction(a) || '—'}</span>
-                            <Icone className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                            <button onClick={() => ouvrirContact(a)} className="min-w-0 flex-1 text-left">
-                              <span className="block font-medium text-fg hover:underline">
-                                {a.contacts ? fullName(a.contacts.prenom, a.contacts.nom) : 'Contact'}
-                                <span className="ml-2 text-xs font-normal capitalize text-muted">{a.type}</span>
-                              </span>
-                              <span className={`mt-0.5 block line-clamp-2 text-sm text-muted ${a.faite ? 'line-through' : ''}`}>{a.description}</span>
-                            </button>
-                            {boutonStatut({ genre: 'action', o: a }, true)}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                )}
-              </div>
+              <GrilleJour
+                jour={debutPeriode} colonnes={colonnes} lignes={voirActions ? lignes : lignes.filter((l) => l.source !== 'action')}
+                aCaser={aCaser} voirACaser={voirActions} charge={(a) => (equipe ? nomsProfils([chargeDe(a) ?? '']) : '')}
+                couleurSession={(id) => sessions.find((s) => s.id === id)?.couleur} detail={detailLigne}
+                statut={(l) => { const x = cibleDe(l); return x ? boutonStatut(x) : null; }}
+                onContexte={(ev, l) => { const x = cibleDe(l); if (x) ouvrirMenu(ev, x); }}
+                onOuvrir={ouvrirLigne} onCreer={(ev, profil, heure) => ouvrirAjout(ev, month, heure, profil)}
+                onPlacer={(id, profil, heure) => void placerAction(id, profil, heure)} onSortir={(id) => void sortirAction(id)}
+                onChoisirHeure={setAPlacer} onOuvrirAction={(a) => navigate(`/contacts?id=${a.contact_id}`)}
+              />
             ))}
 
-            <p className="mt-2 text-xs text-muted">Astuce : cliquez sur le rond d'un élément (ou faites un clic droit) pour changer son statut ; cliquez sur un numéro de jour pour voir la journée ; double-cliquez sur un jour pour créer une session.</p>
+            <p className="mt-2 text-xs text-muted">{vue === 'jour'
+              ? "Astuce : cliquez sur une heure libre pour y ajouter un élément ; cliquez sur le rond d'un élément (ou faites un clic droit) pour changer son statut ; un appel ou une tâche se déplace en le glissant."
+              : "Astuce : cliquez sur le rond d'un élément (ou faites un clic droit) pour changer son statut ; cliquez sur un numéro de jour pour voir la journée ; double-cliquez sur un jour pour ajouter un élément."}</p>
           </>
         )}
       </div>
@@ -648,11 +714,30 @@ export default function Calendrier() {
         />
       )}
 
+      {ajout && (
+        <MenuStatut x={ajout.x} y={ajout.y} titre={`Ajouter le ${format(ajout.jour, 'd MMMM', { locale: fr })}${ajout.heure ? ` à ${ajout.heure}` : ''}`}
+          options={choixAjout(isManager)} onChoix={ajouter} onClose={fermerAjout} />
+      )}
+
+      {voirAQualifier && (
+        <AQualifier
+          lignes={aQualifier} nomsDe={(l) => nomsProfils(l.profils)} onClose={() => setVoirAQualifier(false)}
+          onRealise={(l) => { const x = cibleDe(l); if (x) void changerStatut(x, x.genre === 'action' ? 'fait' : 'realise'); }}
+          onAutre={(ev, l) => { const x = cibleDe(l); if (x) ouvrirMenu(ev, x); }}
+          onOuvrir={(l) => { setVoirAQualifier(false); ouvrirLigne(l); }}
+        />
+      )}
+
+      {aPlacer && (
+        <PlacerAction action={aPlacer} personnes={isManager ? personnes : personnes.filter((p) => p.id === moi)} profil={chargeDe(aPlacer) ?? moi}
+          onPlacer={(profil, heure, duree) => void placerAction(aPlacer.id, profil, heure, duree)} onClose={() => setAPlacer(null)} />
+      )}
+
       {evt && session && (
         <EvenementAgenda
-          key={evt.initial?.id ?? 'nouveau'} initial={evt.initial} reporter={evt.reporter} jour={evt.jour} moi={session.user.id} isManager={isManager}
+          key={evt.initial?.id ?? 'nouveau'} initial={evt.initial} defaut={evt.defaut} reporter={evt.reporter} jour={evt.jour} moi={session.user.id} isManager={isManager}
           profils={profils.data} contacts={contacts.data} onClose={() => setEvt(null)}
-          onSaved={() => { setEvt(null); void chargerEvenements(); }}
+          onSaved={() => { setEvt(null); rafraichir(); }}
         />
       )}
 
