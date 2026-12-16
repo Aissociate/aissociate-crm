@@ -1,4 +1,5 @@
-// Fonction serveur publique — résultat du test « Commercial indépendant – Agents IA » (/recrutement/).
+// Fonction serveur publique — résultat du test « Commercial indépendant – Agents IA »
+// (/recrutement/ et /affiliation/test ; ce dernier n'envoie pas de code dossier).
 //
 // La page du test (public/recrutement/index.html) envoie ici, à la fin du test,
 // le profil du candidat, le rapport calculé dans le navigateur et le code dossier.

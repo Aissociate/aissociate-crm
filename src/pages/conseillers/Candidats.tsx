@@ -13,7 +13,7 @@ import { estValide } from './statutCandidat';
 /**
  * Section « Candidats » de la page Conseillers : les personnes qui postulent, à part
  * des conseillers commerciaux en poste. Le résultat du test « Commercial indépendant –
- * Agents IA » (/recrutement/) arrive dans metadata.test_commercial (fonction recrutement-test).
+ * Agents IA » (/recrutement/ et /affiliation/test) arrive dans metadata.test_commercial (fonction recrutement-test).
  * Un candidat est « validé » quand son statut est Retenu ou Onboarding.
  */
 
@@ -107,7 +107,7 @@ export default function Candidats({ initialId }: { initialId?: string | null }) 
       </div>
 
       {liste.length === 0 ? (
-        <EmptyState title="Aucun candidat" message="Les candidats qui passent le test sur aissociate.re/recrutement apparaissent ici automatiquement." />
+        <EmptyState title="Aucun candidat" message="Les candidats qui passent le test sur aissociate.re/recrutement ou aissociate.re/affiliation/test apparaissent ici automatiquement." />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_1fr]">
           <div className="space-y-2">
@@ -316,14 +316,15 @@ function ResultatsTest({ r, copie, onCopier }: { r: Rapport; copie: boolean; onC
         </Card>
       </div>
 
-      <Card>
+      {/* Le test de /affiliation/test n'a pas de code dossier. */}
+      {r.code && <Card>
         <p className="mb-2 text-sm font-semibold text-fg">Code dossier</p>
         <p className="mb-3 text-xs text-muted">Le score est calculé par la page du test. Pour le revérifier, collez ce code dans l'espace recruteur.</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={onCopier}><Copy className="h-4 w-4" /> {copie ? 'Code copié' : 'Copier le code'}</Button>
           <a href="/recrutement/#recruteur" target="_blank" rel="noopener" className="btn-secondary inline-flex items-center gap-2"><ExternalLink className="h-4 w-4" /> Espace recruteur</a>
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }
