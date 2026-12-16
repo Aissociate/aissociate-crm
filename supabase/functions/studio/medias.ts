@@ -10,6 +10,7 @@
 // ⚠ En-têtes HTTP sortants : ASCII uniquement (cf. agent).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { rembourserMedia } from "./recharges.ts";
+import { cheminPublication, formatImage } from "./images_reseaux.ts";
 
 export const MODELE_IMAGE = "meta/muse-image";
 export const MODELE_VIDEO = "minimax/hailuo-3-max";
@@ -120,9 +121,9 @@ async function genererImage(
     } else {
       throw new Error("Réponse sans image");
     }
-    if (octets[0] === 0xff && octets[1] === 0xd8) mime = "image/jpeg";
-    else if (octets[0] === 0x52 && octets[1] === 0x49) mime = "image/webp";
-    const ext = mime.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
+    const format = formatImage(octets);
+    if (format) mime = format === "svg" ? "image/svg+xml" : `image/${format}`;
+    const ext = mime.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
     const chemin = `${wsId}/${id}.${ext}`;
     const { error } = await sb.storage.from(BUCKET).upload(chemin, octets, { contentType: mime, upsert: true });
     if (error) throw new Error(`Stockage : ${error.message}`);
@@ -194,7 +195,7 @@ export const MESSAGE_SUPPRIME = "Ce visuel a été supprimé.";
 export async function supprimerMedia(sb: SupabaseClient, wsId: string, id: string): Promise<{ ok: true; prompt: string; type: string } | { erreur: string }> {
   const { data: m } = await sb.from("studio_medias").select("id, type, statut, chemin, prompt").eq("id", id).eq("workspace_id", wsId).maybeSingle();
   if (!m || m.statut !== "pret" || !m.chemin) return { erreur: "Visuel introuvable ou déjà supprimé." };
-  const { error: e1 } = await sb.storage.from(BUCKET).remove([String(m.chemin)]);
+  const { error: e1 } = await sb.storage.from(BUCKET).remove([String(m.chemin), ...(m.type === "image" ? [cheminPublication(wsId, String(m.id))] : [])]);
   if (e1) return { erreur: `Suppression du fichier impossible : ${e1.message}` };
   const { error } = await sb.from("studio_medias").update({ chemin: null, dossier_id: null, erreur: SUPPRIME }).eq("id", m.id);
   if (error) return { erreur: error.message };
