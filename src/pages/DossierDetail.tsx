@@ -7,6 +7,7 @@ import { useCollection } from '@/hooks/useCollection';
 import { PageHeader, Button, Card, Spinner, Badge, Field, Modal, ActionMenu, TONE_BADGE } from '@/components/ui';
 import { FileUpload, FileLink } from '@/components/FileUpload';
 import { copyToBucket } from '@/lib/storage';
+import { functionErrorMessage } from '@/lib/invokeError';
 import ContactFiche from '@/components/ContactFiche';
 import SignatureButton from '@/components/SignatureButton';
 import ComposeMessageModal, { type ComposeInitial } from '@/components/ComposeMessageModal';
@@ -318,7 +319,7 @@ export default function DossierDetail() {
       body: { action: 'code', token: s.token },
     });
     setRelanceId(null);
-    if (error) { alert("Envoi impossible. Vérifiez la configuration SMTP."); return; }
+    if (error) { alert(await functionErrorMessage(error, 'Envoi impossible')); return; }
     const err = (data as { error?: string } | null)?.error;
     if (err) { alert(err); return; }
     void load();

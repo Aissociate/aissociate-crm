@@ -17,6 +17,11 @@ const DEMIS: { key: 'matin' | 'apres_midi'; label: string }[] = [
   { key: 'apres_midi', label: 'Après-midi' },
 ];
 
+/** Durée de vie d'un lien d'émargement, identique au défaut de la table. */
+const VALIDITE_LIEN_JOURS = 60;
+const lienExpire = (a: EmargementAcces) => new Date(a.expire_at).getTime() <= Date.now();
+const nouvelleEcheance = () => new Date(Date.now() + VALIDITE_LIEN_JOURS * 86_400_000).toISOString();
+
 const STATUT_LABEL: Record<string, string> = { present: 'Présent', absent: 'Absent', excuse: 'Excusé' };
 
 /** Toutes les dates entre deux bornes incluses (une session peut durer plusieurs jours). */
@@ -122,10 +127,19 @@ export default function Emargement() {
     void charger();
   };
 
-  /** Crée le lien d'émargement d'un participant s'il n'existe pas encore. */
+  /** Crée le lien d'émargement d'un participant, ou le prolonge s'il a expiré. */
   const assurerAcces = async (p: SessionParticipant): Promise<EmargementAcces | null> => {
     const deja = accesDe.get(p.id);
-    if (deja) return deja;
+    if (deja) {
+      if (!lienExpire(deja)) return deja;
+      // Le lien reste le même : seul un membre de l'équipe peut le rouvrir, jamais le stagiaire.
+      const { data, error } = await supabase.from('emargement_acces')
+        .update({ expire_at: nouvelleEcheance() })
+        .eq('id', deja.id).select().single();
+      if (error) { alert(`Prolongation du lien impossible : ${error.message}`); return null; }
+      setAcces((prev) => prev.map((a) => (a.id === deja.id ? data as EmargementAcces : a)));
+      return data as EmargementAcces;
+    }
     const { data, error } = await supabase.from('emargement_acces')
       .insert({ session_id: selected!.id, participant_id: p.id }).select().single();
     if (error) { alert(error.message); return null; }
@@ -140,7 +154,7 @@ export default function Emargement() {
     if (!a) { setBusy(null); return; }
     const { data, error } = await supabase.functions.invoke('emargement', { body: { action: 'code', token: a.token } });
     setBusy(null);
-    if (error) { alert("Envoi impossible. Vérifiez la configuration SMTP."); return; }
+    if (error) { alert(await functionErrorMessage(error, 'Envoi impossible')); return; }
     const err = (data as { error?: string } | null)?.error;
     if (err) { alert(err); return; }
     void charger();
@@ -194,10 +208,10 @@ export default function Emargement() {
     setAjoutLibre({ nom: '', prenom: '', email: '' });
   };
 
-  /** Envoie au participant le lien de sa feuille d'émargement, et le trace en Messagerie. */
-  const envoyerLien = async (p: SessionParticipant, dateFeuille: string, demis: string[]): Promise<boolean> => {
+  /** Envoie au participant le lien de sa feuille d'émargement et le trace en Messagerie. Renvoie le motif d'échec, ou null. */
+  const envoyerLien = async (p: SessionParticipant, dateFeuille: string, demis: string[]): Promise<string | null> => {
     const a = await assurerAcces(p);
-    if (!a || !p.email || !selected) return false;
+    if (!a || !p.email || !selected) return 'lien indisponible';
     const url = `${window.location.origin}/emargement/${a.token}`;
     const quand = `${formatDate(dateFeuille, 'EEEE d MMMM yyyy')} (${demis.join(' et ').toLowerCase()})`;
     const sujet = `Feuille d'émargement — ${selected.titre}`;
@@ -224,14 +238,14 @@ export default function Emargement() {
       "L'équipe Aissociate",
     ].join('\n');
     const { error } = await supabase.functions.invoke('send-email', { body: { to: p.email, subject: sujet, html, text: texte } });
-    if (error) return false;
+    if (error) return functionErrorMessage(error, 'envoi impossible');
     const logErr = await journaliserEnvoi({
       destinataire: p.email, sujet, corps: texte,
       expediteur: smtpFrom ?? profile?.email ?? null, ownerId: auth?.user.id ?? null,
       contactId: p.contact_id,
     });
     if (logErr) console.error('[émargement] mail envoyé, non enregistré dans la Messagerie :', logErr);
-    return true;
+    return null;
   };
 
   const creerFeuille = async () => {
@@ -253,8 +267,9 @@ export default function Emargement() {
     if (feuille.envoyer) {
       for (const p of choisis) {
         if (!p.email) { sansEmail.push(fullName(p.prenom, p.nom)); continue; }
-        if (await envoyerLien(p, feuille.date, demis.map((d) => d.label))) envoyes++;
-        else echecs.push(fullName(p.prenom, p.nom));
+        const motif = await envoyerLien(p, feuille.date, demis.map((d) => d.label));
+        if (motif) echecs.push(`${fullName(p.prenom, p.nom)} (${motif})`);
+        else envoyes++;
       }
     }
     setBusy(null);
@@ -263,7 +278,7 @@ export default function Emargement() {
     const bilan = [`Feuille du ${formatDate(feuille.date)} créée.`];
     if (feuille.envoyer) bilan.push(`${envoyes} e-mail(s) envoyé(s).`);
     if (sansEmail.length) bilan.push(`Sans adresse e-mail : ${sansEmail.join(', ')}.`);
-    if (echecs.length) bilan.push(`Envoi impossible (SMTP ?) : ${echecs.join(', ')}.`);
+    if (echecs.length) bilan.push(`Envoi impossible : ${echecs.join(', ')}.`);
     alert(bilan.join('\n'));
   };
 
