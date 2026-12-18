@@ -21,7 +21,8 @@ import {
   extraireJson, fusionnerIA, manquants, CLES_IA, type Champs, type Creneau,
 } from "./champs.ts";
 import { remplirAttestation } from "./remplir.ts";
-import { chargerCachet } from "../_shared/cachet.ts";
+import { chargerCachetSignataire } from "../_shared/cachet.ts";
+import { champsSignataire, lireSignataires, type Signataire } from "../_shared/signataires.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -42,6 +43,7 @@ type Contexte = {
   /** Demi-journées des sessions, avec la présence émargée du stagiaire (null = non émargé). */
   emargement: (Creneau & { statut: string | null })[];
   org: Record<string, string>; cfg: Record<string, string>;
+  signataires: Signataire[];
 };
 
 async function chargerContexte(sb: Sb, dossierId: string, planId: string | null): Promise<Contexte | null> {
@@ -114,12 +116,14 @@ async function chargerContexte(sb: Sb, dossierId: string, planId: string | null)
   const { data: orgRow } = await sb.from("parametres").select("valeur").eq("cle", "organisme").maybeSingle();
   // Le représentant légal est réglé une fois dans Paramètres → « AGEFICE ».
   const { data: cfgRow } = await sb.from("parametres").select("valeur").eq("cle", "agefice").maybeSingle();
+  const { data: sigRow } = await sb.from("parametres").select("valeur").eq("cle", "signataires").maybeSingle();
 
   return {
     dossier, contact, entreprise, formation, plan, sessions: listeSessions,
     devis: devis ?? [], factures: factures ?? [], emargement,
     org: (orgRow?.valeur ?? {}) as Record<string, string>,
     cfg: (cfgRow?.valeur ?? {}) as Record<string, string>,
+    signataires: lireSignataires(sigRow?.valeur),
   };
 }
 
@@ -132,7 +136,13 @@ function preremplir(x: Contexte): { champs: Champs; avertissements: string[] } {
   c.signataire = [cfg.responsable_prenom, cfg.responsable_nom].filter(Boolean).join(" ");
   c.fonction = cfg.responsable_qualite ?? "";
   c.signataire_nom = [String(cfg.responsable_nom ?? "").toUpperCase(), cfg.responsable_prenom].filter(Boolean).join(" ");
-  if (!c.signataire) av.push("Le responsable de l'organisme n'est pas renseigné (Paramètres, carte « AGEFICE » : représentant légal et qualité).");
+  // Un seul signataire enregistré : il est choisi d'office. Sinon, celui qui porte
+  // le nom du représentant légal, s'il y en a un.
+  const choisi = x.signataires.length === 1 ? x.signataires[0]
+    : x.signataires.find((s) => c.signataire && champsSignataire(s).signataire.toLowerCase() === c.signataire.toLowerCase());
+  if (choisi) Object.assign(c, champsSignataire(choisi));
+  if (!c.signataire && x.signataires.length) av.push("Choisissez le responsable qui signe l'attestation.");
+  else if (!c.signataire) av.push("Le responsable de l'organisme n'est pas renseigné (Paramètres, carte « AGEFICE » : représentant légal et qualité).");
   c.organisme = org.nom ?? "";
   c.nda = String(org.nda ?? "").replace(/\D/g, "");
   if (c.nda.length !== 11) av.push(`Le numéro de déclaration d'activité doit compter 11 chiffres (${c.nda.length} trouvé(s) dans Paramètres).`);
@@ -320,7 +330,12 @@ Deno.serve(async (req: Request) => {
       if (fichier) {
         try { precedent = normaliser(JSON.parse(await fichier.text())); } catch { precedent = null; }
       }
-      return json({ ok: true, champs, avertissements, precedent, planId: x.plan?.id ?? null });
+      // Un signataire retiré des Paramètres depuis : la saisie reprise redevient libre.
+      if (precedent?.signataire_id && !x.signataires.some((s) => s.id === precedent!.signataire_id)) precedent.signataire_id = "";
+      const signataires = x.signataires.map((s) => ({
+        ...champsSignataire(s), a_signature: !!s.signature_url, a_cachet_signe: !!s.cachet_url,
+      }));
+      return json({ ok: true, champs, avertissements, precedent, signataires, planId: x.plan?.id ?? null });
     }
 
     const champs = normaliser(body.champs);
@@ -334,8 +349,18 @@ Deno.serve(async (req: Request) => {
     const manque = manquants(champs);
     if (manque.length) return json({ error: `Il manque : ${manque.join(", ")}.` }, 400);
 
+    // La signature suit le responsable choisi, et seulement si c'est bien son nom qui est imprimé.
+    const signataire = champs.signataire_id ? x.signataires.find((s) => s.id === champs.signataire_id) ?? null : null;
+    if (champs.signataire_id && !signataire) return json({ error: "Le responsable choisi n'existe plus dans les Paramètres : choisissez-en un autre." }, 400);
+    if (signataire) {
+      const { signataire: nom, signataire_nom } = champsSignataire(signataire);
+      if (champs.signataire !== nom || champs.signataire_nom !== signataire_nom) {
+        return json({ error: "Le nom imprimé ne correspond pas au responsable choisi : choisissez-le de nouveau." }, 400);
+      }
+    }
+
     const gabarit = await Deno.readFile(new URL("./attestation_unique.pdf", import.meta.url));
-    const pdfBytes = await remplirAttestation(gabarit, champs, await chargerCachet(sb, x.org));
+    const pdfBytes = await remplirAttestation(gabarit, champs, await chargerCachetSignataire(sb, x.org, signataire));
 
     const chemin = `fifpl-attestation-${crypto.randomUUID()}.pdf`;
     const { error: upErr } = await sb.storage.from("plans")

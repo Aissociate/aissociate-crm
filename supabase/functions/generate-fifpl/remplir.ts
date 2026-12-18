@@ -25,7 +25,7 @@ const COL = { a: [127.6, 255.2], b: [269.1, 396.8], c: [410.7, 538.3] } as const
 const COL_AN = { annee: [150.5, 255.2], jours: [311, 396.8], heures: [455.5, 538.3] } as const;
 
 /**
- * `cachet` : images de l'organisme (Paramètres → Organisme). Le formulaire du
+ * `cachet` : cachet de l'organisme et signature du responsable choisi. Le formulaire du
  * FIF PL a deux cadres distincts : le cachet va dans « Cachet obligatoire de
  * l'organisme de formation », la signature dans le cadre du responsable, sous
  * son nom. Rien n'est apposé si `c.cachet` vaut « non ».

@@ -14,6 +14,8 @@ export type AgeficeCfg = {
   responsable_civilite?: string; responsable_nom?: string; responsable_prenom?: string;
   responsable_qualite?: string; responsable_tel?: string; responsable_email?: string;
 };
+/** Responsable pouvant signer les attestations (clé `signataires`, { items }). */
+export type SignataireCfg = { id: string; prenom?: string; nom?: string; qualite?: string; signature_url?: string; cachet_url?: string };
 export type Droits = {
   documents?: boolean; contacts?: boolean; dossiers?: boolean; formations?: boolean;
   pipeline?: boolean; entreprises?: boolean; devis?: boolean; agenda?: boolean;
