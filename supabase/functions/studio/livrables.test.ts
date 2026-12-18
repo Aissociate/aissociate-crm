@@ -41,6 +41,15 @@ function scene(statut = 'a_valider', action: unknown = envoi) {
 }
 
 describe('décision sur un livrable', () => {
+  it("un défaut connu d'avance laisse le livrable à valider : rien n'est enregistré ni envoyé", async () => {
+    const { lignes, deps, sb } = scene();
+    deps.verifier = async () => 'Image refusée par Instagram.';
+    expect(await deciderLivrable(sb, WS, patron, { id: 'l1', statut: 'valide' }, deps)).toEqual({ erreur: 'Image refusée par Instagram.', statut: 422 });
+    expect(lignes[0].statut).toBe('a_valider');
+    expect(deps.executer).not.toHaveBeenCalled();
+    expect(deps.journaliser).not.toHaveBeenCalled();
+    expect(await deciderLivrable(sb, WS, patron, { id: 'l1', statut: 'refuse', raison: 'autre' }, deps)).toEqual({ ok: true });
+  });
   it('ne laisse passer que les transitions prévues', () => {
     expect(transitionPermise('a_valider', 'valide')).toBe(true);
     expect(transitionPermise('valide', 'publie')).toBe(true);

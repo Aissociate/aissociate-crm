@@ -76,6 +76,8 @@ export type Db = {
 
 export type ResultatAction = { ok: true; lien: string | null; id: string } | { ok: false; erreur: string };
 export type Dependances = {
+  /** Défaut connu d'avance de l'action : la validation n'est pas enregistrée, le livrable reste « à valider ». */
+  verifier?: (action: unknown) => Promise<string | null>;
   /** Exécute l'action portée par le livrable (outils.ts › executerAction). */
   executer: (action: unknown, livrableId: string) => Promise<ResultatAction>;
   journaliser: (e: { acteur: string; agentId?: string | null; action: string; detail?: Record<string, unknown> }) => Promise<void>;
@@ -105,6 +107,11 @@ export async function deciderLivrable(
   // Un refus porte toujours une raison : elle est rendue à l'agent à ses prochaines missions (contexte.ts).
   const raison = statut === "refuse" ? raisonRefus(body.raison) : null;
   if (statut === "refuse" && !raison) return { erreur: "Indiquez la raison du refus.", statut: 400 };
+
+  if (statut === "valide" && l.action && deps.verifier) {
+    const defaut = await deps.verifier(l.action);
+    if (defaut) return { erreur: defaut, statut: 422 };
+  }
 
   // Écriture conditionnée au statut lu : deux décisions simultanées (double-clic, ou clic
   // + « VALIDÉ » par e-mail) ne passent pas toutes les deux, donc l'action ne part qu'une fois.
