@@ -22,6 +22,7 @@ const Devis = lazy(() => import('@/pages/Devis'));
 const Tresorerie = lazy(() => import('@/pages/Tresorerie'));
 const Positionnement = lazy(() => import('@/pages/Positionnement'));
 const Evaluations = lazy(() => import('@/pages/Evaluations'));
+const SyntheseEvaluations = lazy(() => import('@/pages/SyntheseEvaluations'));
 const Bpf = lazy(() => import('@/pages/Bpf'));
 const Dossiers = lazy(() => import('@/pages/Dossiers'));
 const DossierDetail = lazy(() => import('@/pages/DossierDetail'));
@@ -155,6 +156,7 @@ export default function App() {
         <Route path="/qualiopi" element={<Qualiopi />} />
         <Route path="/positionnement" element={<Positionnement />} />
         <Route path="/evaluations" element={<Evaluations />} />
+        <Route path="/evaluations/synthese" element={<SyntheseEvaluations />} />
         <Route path="/messagerie" element={<Messagerie />} />
         <Route path="/assistant" element={<Assistant />} />
         <Route path="/commande" element={<Commande />} />

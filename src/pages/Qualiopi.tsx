@@ -626,6 +626,7 @@ function Questionnaires() {
         <div className="mt-3 flex flex-wrap gap-2">
           <Link to="/positionnement" className={lienCls}>Positionnements : liens et réponses</Link>
           <Link to="/evaluations" className={lienCls}>Évaluations : liens et réponses</Link>
+          <Link to="/evaluations/synthese" className={lienCls}>Synthèse des évaluations</Link>
         </div>
       </Card>
     </div>
