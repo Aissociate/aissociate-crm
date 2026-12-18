@@ -275,7 +275,7 @@ function PageConnecteurs() {
         <p>
           Cliquez sur « Connecter » et autorisez l'accès depuis votre compte : la connexion est sécurisée et réservée à votre espace.
           Toutes les applications de cette page se connectent de la même façon, en un clic.
-          Aucune action n'est jamais lancée sans votre validation.
+          Aucune action n'est lancée sans votre validation, sauf celles que vous avez rendues autonomes dans l'onglet « Autonomie ».
         </p>
       </div>
       {(erreur || messageries.erreur || reseaux.erreur) && <p className="mb-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{erreur || messageries.erreur || reseaux.erreur}</p>}
