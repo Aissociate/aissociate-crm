@@ -228,6 +228,8 @@ export type Candidat = Timestamps & {
 export type Formateur = Timestamps & {
   id: string; nom: string; prenom: string | null; email: string | null; telephone: string | null;
   specialites: string | null; statut: string; notes: string | null;
+  /** Compte CRM du formateur : ses sessions apparaissent dans son agenda. */
+  profile_id?: string | null;
 };
 export type FormateurDocument = {
   id: string; formateur_id: string; titre: string; categorie: string;
