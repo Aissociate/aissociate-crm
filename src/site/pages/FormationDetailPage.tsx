@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { CitationApprenant, NoteApprenants } from '../components/AvisApprenants';
+import { avisPour } from '../data/avisApprenants';
 import { GraduationCap, Clock, Users, Award, CircleCheck as CheckCircle, FileText, Target, BookOpen, ArrowLeft } from 'lucide-react';
 import SEO, { SITE_URL } from '../components/SEO';
 import { supabase } from '@/lib/supabase';
@@ -159,6 +161,7 @@ export default function FormationDetailPage() {
               <Clock className="w-5 h-5" />
               <span>{formation.duration}</span>
             </div>
+            <NoteApprenants className="mt-4 text-white" />
           </div>
         </div>
       </section>
@@ -245,6 +248,8 @@ export default function FormationDetailPage() {
                   </p>
                 </div>
               )}
+
+              <CitationApprenant avis={avisPour(formation.id)} />
 
               <div>
                 <h2 className="tracking-tight text-3xl font-semibold text-neutral-950 mb-6 flex items-center gap-3">
