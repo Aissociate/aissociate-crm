@@ -333,7 +333,8 @@ export default function DossierDetail() {
     setAutres((prev) => prev.filter((x) => x.id !== d.id));
   };
 
-  if (loading) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>;
+  // Un rechargement du même dossier garde l'écran en place (étapes dépliées, messages).
+  if (loading && dossier?.id !== id) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>;
   if (!dossier) return <div className="py-20 text-center text-muted">Dossier introuvable.</div>;
 
   const piecesOk = pieces.filter((p) => p.statut === 'validee').length;

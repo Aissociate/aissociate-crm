@@ -99,6 +99,17 @@ export async function copyToBucket(
   }
 }
 
+/** Vrai si deux fichiers de buckets privés ont exactement le même contenu ; faux si l'un est illisible. */
+export async function fichiersIdentiques(
+  a: { bucket: Bucket; value: string }, b: { bucket: Bucket; value: string },
+): Promise<boolean> {
+  const [fa, fb] = await Promise.all([a, b].map(async ({ bucket, value }) =>
+    (await supabase.storage.from(bucket).download(value)).data));
+  if (!fa || !fb || fa.size !== fb.size) return false;
+  const [oa, ob] = (await Promise.all([fa.arrayBuffer(), fb.arrayBuffer()])).map((x) => new Uint8Array(x));
+  return oa.every((octet, i) => octet === ob[i]);
+}
+
 /**
  * URL absolue et téléchargeable d'un fichier stocké. Les buckets privés ne
  * stockent qu'un chemin : le serveur SMTP ne saurait pas le récupérer, on lui
