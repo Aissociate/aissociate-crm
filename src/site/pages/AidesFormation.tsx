@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import { NOTE_APPRENANTS, NOTE_TEXTE } from '../data/avisApprenants';
 import SEO, { SITE_URL } from '../components/SEO';
 import { TrendingUp, Euro, ShieldCheck, Rocket, Users, Building2, Globe as Globe2, Award, Star, GraduationCap, MessageCircle, LifeBuoy, ArrowRight, CheckCircle2, ChevronRight, Wallet, Briefcase, UserCheck, MapPin } from 'lucide-react';
 
@@ -374,8 +375,8 @@ export default function AidesFormation() {
                   <Star key={i} className={`w-4 h-4 ${i < 4 ? 'fill-[#FFC107] text-[#FFC107]' : 'fill-[#FFC107]/40 text-[#FFC107]/40'}`} />
                 ))}
               </div>
-              <div className="text-3xl font-semibold text-[#17120E] mb-1">4,5 / 5</div>
-              <div className="text-sm text-[#483C32]">note moyenne des stagiaires</div>
+              <div className="text-3xl font-semibold text-[#17120E] mb-1">{NOTE_TEXTE} / {NOTE_APPRENANTS.sur}</div>
+              <div className="text-sm text-[#483C32]">note moyenne des stagiaires {NOTE_APPRENANTS.moment}</div>
             </div>
             <div className="bg-white p-6">
               <MessageCircle className="w-8 h-8 mb-3" style={{ color: BLEU_FRANCE }} />

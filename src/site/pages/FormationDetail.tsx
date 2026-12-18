@@ -14,6 +14,7 @@ import Team from '../components/Team';
 import FAQ from '../components/FAQ';
 import FinalCTA from '../components/FinalCTA';
 import Footer from '../components/Footer';
+import { CitationApprenant } from '../components/AvisApprenants';
 
 export default function FormationDetail() {
   const navigate = useNavigate();
@@ -48,6 +49,9 @@ export default function FormationDetail() {
       <Objectives />
       <Program />
       <Modalities />
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+        <CitationApprenant avis="enrichissante" />
+      </div>
       <Pricing />
       <Benefits />
       <Team />

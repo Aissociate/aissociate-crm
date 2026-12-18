@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ArrowRight, Menu, MessageCircle, PhoneCall, X } from 'lucide-react';
 import { Logo } from '@/components/Logo';
 import { trackClick } from '@/lib/track';
+import { NoteApprenants } from './AvisApprenants';
 
 // Même langage visuel que la page /agents-ia : neutres, orange plein, angles doux.
 const LIENS = [
@@ -32,6 +33,9 @@ export default function Header() {
       >
         Aller au contenu
       </a>
+      <Link to="/formations#avis" onClick={fermer} className="block border-b border-neutral-200/80 bg-[#F2ECE4] text-neutral-700 transition-colors hover:text-neutral-950">
+        <NoteApprenants className="mx-auto max-w-7xl justify-center px-4 py-1.5 text-xs sm:text-sm" />
+      </Link>
       <nav aria-label="Navigation principale" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
           <Link to="/" className="flex shrink-0 items-center" onClick={fermer} aria-label="Aissociate, accueil">
