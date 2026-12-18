@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   MessageSquareHeart, Plus, Link2, Send, Eye, Trash2, FolderPlus, Users, UserPlus,
-  Loader as Loader2, Check, Ban, Copy, CalendarClock, Star,
+  Loader as Loader2, Check, Ban, Copy, CalendarClock, Star, ChartColumn,
 } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -18,6 +19,7 @@ import {
   TYPE_LABELS, LIBELLES_DEFAUT, DELAI_FROID_JOURS,
   type EvaluationType, type Reponses,
 } from '@/lib/evaluation';
+import { moyenne, scoreNps } from '@/lib/syntheseEvaluations';
 import { formatDate, fullName, cn } from '@/lib/utils';
 import type {
   Evaluation, EvaluationLien, PositionnementStatut, Contact, Dossier, SessionFormation, Profile,
@@ -60,17 +62,6 @@ const lienVide = (type: EvaluationType = 'chaud') => ({
   dossier_id: '', session_id: '', formation_intitule: '',
   date_fin_formation: '', envoi_prevu_le: '', multi: false,
 });
-
-/** Score NPS : % promoteurs (9-10) − % détracteurs (0-6). */
-function scoreNps(valeurs: number[]): number | null {
-  if (!valeurs.length) return null;
-  const pro = valeurs.filter((v) => v >= 9).length;
-  const det = valeurs.filter((v) => v <= 6).length;
-  return Math.round(((pro - det) / valeurs.length) * 100);
-}
-
-const moyenne = (xs: number[]) =>
-  xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null;
 
 export default function Evaluations() {
   const { session, profile } = useAuth();
@@ -391,6 +382,7 @@ export default function Evaluations() {
         subtitle={`Questionnaires à chaud et à froid (J+${DELAI_FROID_JOURS}) — Qualiopi indicateurs 11 et 30`}
         actions={
           <>
+            <Link to="/evaluations/synthese" className="btn-secondary"><ChartColumn className="h-4 w-4" /> Synthèse</Link>
             <Button variant="secondary" onClick={ouvrirSaisie}><UserPlus className="h-4 w-4" /> Saisir pour un absent</Button>
             <Button onClick={() => ouvrirLien('chaud')}><Plus className="h-4 w-4" /> Nouveau lien</Button>
           </>
