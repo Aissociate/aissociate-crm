@@ -7,8 +7,8 @@ import type {
 } from '@/lib/database.types';
 
 export type SmtpCfg = { host?: string; user?: string; password?: string; from?: string };
-export type SyncInfo = { last_at?: string; ok?: boolean; imported?: number; skipped?: number; error?: string };
-export type View = 'conversations' | 'envoyes' | 'orphelins';
+export type SyncInfo = { last_at?: string; ok?: boolean; imported?: number; skipped?: number; error?: string; spam_erreur?: string };
+export type View = 'conversations' | 'envoyes' | 'orphelins' | 'spams';
 
 // Adresse e-mail nue de « Nom <a@b.com> », normalisée.
 export const emailAddr = (s: string | null): string => {

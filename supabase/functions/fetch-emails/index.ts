@@ -4,6 +4,7 @@ import { simpleParser } from "npm:mailparser@3.7.1";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { ajouterJours, partiesLocales } from "../_shared/heure_locale.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { trouverDossierSpam, uidsTrouves } from "./dossier_spam.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -387,13 +388,7 @@ Deno.serve(async (req: Request) => {
       const depuisUid = reprise ? Number(curseur.last_uid) + 1 : 0;
       const critere = reprise ? `UID ${depuisUid}:*` : `SINCE ${sinceStr}`;
       const searchRes = await imap.cmd(`UID SEARCH ${critere}`);
-      const searchLine = searchRes.lines.find((l) => /^\* SEARCH/i.test(l)) ?? "";
-      const uids = searchLine.replace(/^\* SEARCH\s*/i, "").split(/\s+/).map(Number)
-        .filter((u) => Number.isFinite(u) && u > 0)
-        // `UID x:*` renvoie toujours au moins le dernier message de la boîte, même
-        // quand son UID est inférieur à x : ce filtre évite de le retraiter sans fin.
-        .filter((u) => u >= depuisUid)
-        .sort((a, b) => a - b);
+      const uids = uidsTrouves(searchRes.lines, depuisUid);
       // Les plus ANCIENS d'abord : le curseur avance lot par lot, et un rattrapage
       // se déroule dans l'ordre chronologique au fil des passages du cron.
       const recent = uids.slice(0, 50);
@@ -458,6 +453,8 @@ Deno.serve(async (req: Request) => {
           } else {
             const nouveau = !!rows && rows.length > 0;
             if (nouveau) imported++;
+            // Sorti du dossier spam depuis le webmail : il quitte aussi la section « Spams ».
+            if (nouveau) await sb.from("emails_spam").delete().eq("message_id", messageId);
             // Pièces jointes du message, une seule fois (à sa première relève).
             if (nouveau && (parsed.attachments ?? []).length) {
               try {
@@ -521,11 +518,21 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      // Le dossier spam passe après, curseur de la boîte de réception déjà écrit :
+      // son échec ne doit jamais compromettre la relève du courrier normal.
+      let spam: ReleveSpam;
+      try {
+        spam = await releverSpams(sb, imap, contactMap);
+      } catch (e) {
+        console.error("releve spams", e);
+        spam = { spams: 0, spam_erreur: e instanceof Error ? e.message : String(e) };
+      }
+
       await imap.close();
       const reste = Math.max(0, uids.length - recent.length);
-      await recordSync(sb, { ok: true, imported, skipped, sans_contact: sansContact, reste });
+      await recordSync(sb, { ok: true, imported, skipped, sans_contact: sansContact, reste, ...spam });
       return json({
-        ok: true, imported, skipped, sans_contact: sansContact,
+        ok: true, imported, skipped, sans_contact: sansContact, ...spam,
         mode: reprise ? "curseur" : "rattrapage", critere, trouves: uids.length, reste, last_uid: curseurFinal,
       });
     } catch (err) {
@@ -541,6 +548,89 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: message });
   }
 });
+
+// ── Dossier spam ─────────────────────────────────────────────────────────────
+// Copié dans `emails_spam`, table à part : ni action, ni relance, ni résumé IA,
+// ni avis de non-remise. Un spam ne doit rien déclencher dans le CRM.
+const SPAM_PREMIERE_RELEVE_JOURS = 60;
+const SPAM_LOT = 50;
+const SPAM_CORPS_MAX = 100_000;
+
+type ReleveSpam = { spams: number; spam_dossier?: string | null; spam_erreur?: string };
+
+async function releverSpams(
+  // deno-lint-ignore no-explicit-any
+  sb: any, imap: DenoImap, contactMap: Map<string, { id: string; owner_id: string | null }>,
+): Promise<ReleveSpam> {
+  // Table absente (migration pas encore passée) : on s'arrête sans toucher au curseur.
+  const { error: absente } = await sb.from("emails_spam").select("id").limit(1);
+  if (absente) return { spams: 0, spam_erreur: absente.message };
+
+  const liste = await imap.cmd('LIST "" "*"');
+  const dossier = trouverDossierSpam(liste.lines);
+  if (!dossier) return { spams: 0, spam_dossier: null, spam_erreur: "dossier spam introuvable dans la boîte" };
+
+  const ouverture = await imap.cmd(`EXAMINE ${imapStr(dossier)}`);
+  if (!ouverture.ok) throw new Error(`impossible d'ouvrir le dossier « ${dossier} »`);
+  const uidvalidity = Number(ouverture.lines.map((l) => l.match(/\[UIDVALIDITY (\d+)\]/i)?.[1]).find(Boolean) ?? 0);
+
+  const { data: ligne } = await sb.from("parametres").select("valeur").eq("cle", "imap_cursor_spam").maybeSingle();
+  const curseur = (ligne?.valeur ?? {}) as { dossier?: string; uidvalidity?: number; last_uid?: number };
+  const reprise = uidvalidity > 0 && curseur.uidvalidity === uidvalidity && curseur.dossier === dossier && Number(curseur.last_uid) > 0;
+  const depuis = reprise ? Number(curseur.last_uid) + 1 : 0;
+  const debut = new Date(Date.now() - SPAM_PREMIERE_RELEVE_JOURS * 24 * 60 * 60 * 1000);
+  const recherche = await imap.cmd(`UID SEARCH ${reprise ? `UID ${depuis}:*` : `SINCE ${imapDate(debut)}`}`);
+  const lot = uidsTrouves(recherche.lines, depuis).slice(0, SPAM_LOT);
+  if (!lot.length) return { spams: 0, spam_dossier: dossier };
+
+  // Postgres refuse le caractère nul, courant dans les spams mal formés.
+  const propre = (s: string) => s.replaceAll("\u0000", "");
+  let spams = 0;
+  let premierEchec = Number.POSITIVE_INFINITY;
+  const bruts = await imap.fetchRaw(lot);
+  for (const [uid, raw] of bruts) {
+    // deno-lint-ignore no-explicit-any
+    let parsed: any;
+    // Illisible : on passe au suivant, sinon il bloquerait la relève pour toujours.
+    try { parsed = await simpleParser(Buffer.from(raw)); } catch (e) { console.error("spam illisible", uid, e); continue; }
+
+    const messageId = propre(parsed.messageId ?? `spam-${uidvalidity}-${uid}`);
+    // Déjà récupéré (« Ce n'est pas un spam ») ou reçu normalement.
+    const { data: connu } = await sb.from("emails").select("id").eq("message_id", messageId).maybeSingle();
+    if (connu) continue;
+
+    const contact = contactMap.get(parsed.from?.value?.[0]?.address?.toLowerCase() ?? "");
+    const { data: rows, error } = await sb.from("emails_spam").upsert({
+      message_id: messageId,
+      expediteur: parsed.from?.text ? propre(parsed.from.text) : null,
+      destinataires: [parsed.to ?? []].flat().flatMap((t: { value?: { address?: string }[] }) => t.value ?? [])
+        .map((a: { address?: string }) => a.address).filter(Boolean),
+      contact_id: contact?.id ?? null,
+      owner_id: contact?.owner_id ?? null,
+      sujet: propre(parsed.subject ?? "") || "(sans objet)",
+      corps: propre(String(parsed.text ?? parsed.html ?? "")).slice(0, SPAM_CORPS_MAX),
+      sent_at: parsed.date && !Number.isNaN(+parsed.date) ? new Date(parsed.date).toISOString() : null,
+    }, { onConflict: "message_id", ignoreDuplicates: true }).select("id");
+    if (error) { console.error("spam", uid, error.message); premierEchec = Math.min(premierEchec, uid); continue; }
+    if (!rows?.length) continue;
+    spams++;
+    if (parsed.attachments?.length) {
+      try {
+        const pjs = await enregistrerPiecesJointes(sb, rows[0].id, parsed.attachments as PieceMime[]);
+        if (pjs.length) await sb.from("emails_spam").update({ attachments: pjs }).eq("id", rows[0].id);
+      } catch (e) { console.error("pieces jointes spam", e); }
+    }
+  }
+
+  const dernier = Math.min(lot[lot.length - 1], premierEchec - 1);
+  if (uidvalidity > 0 && dernier > 0) {
+    await sb.from("parametres").upsert(
+      { cle: "imap_cursor_spam", valeur: { dossier, uidvalidity, last_uid: dernier, maj_le: new Date().toISOString() } },
+      { onConflict: "cle" },
+    );
+  }
+  return { spams, spam_dossier: dossier };
+}
 
 /**
  * Enregistre un avis de non-remise et le rattache à l'envoi concerné.
@@ -612,7 +702,7 @@ async function handleBounce(sb: any, info: BounceInfo, parsed: any, messageId: s
 // deno-lint-ignore no-explicit-any
 async function recordSync(
   sb: any,
-  info: { ok: boolean; imported?: number; skipped?: number; sans_contact?: number; reste?: number; error?: string },
+  info: { ok: boolean; imported?: number; skipped?: number; sans_contact?: number; reste?: number; error?: string } & Partial<ReleveSpam>,
 ) {
   try {
     await sb.from("parametres").upsert(

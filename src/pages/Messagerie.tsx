@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Info, RefreshCw, TriangleAlert, Search, SlidersHorizontal } from 'lucide-react';
+import { Plus, Trash2, Info, MailCheck, RefreshCw, TriangleAlert, Search, SlidersHorizontal } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useAuth } from '@/contexts/AuthContext';
@@ -11,7 +11,7 @@ import ComposeMessageModal, { type ComposeInitial } from '@/components/ComposeMe
 import ContactFiche from '@/components/ContactFiche';
 import { usePipelineColonnes } from '@/lib/pipeline';
 import type {
-  Email, Contact, Profile, Formateur, Candidat,
+  Email, EmailSpam, Contact, Profile, Formateur, Candidat,
   Opportunite, OpportuniteStage, ConversationClose, Entreprise, Financeur,
 } from '@/lib/database.types';
 import {
@@ -21,6 +21,7 @@ import {
 import { FiltresAvances } from './messagerie/FiltresAvances';
 import { ListeEnvoyes } from './messagerie/ListeEnvoyes';
 import { ListeConversations } from './messagerie/ListeConversations';
+import { ListeSpams } from './messagerie/ListeSpams';
 import { ModaleAffectation } from './messagerie/ModaleAffectation';
 
 /**
@@ -35,6 +36,9 @@ export default function Messagerie() {
   const { data, loading, refresh } = useCollection<Email>('emails', { orderBy: { column: 'created_at', ascending: false } });
   // Un mail entrant relevé par le cron IMAP apparaît sans « Synchroniser ».
   useRealtimeRefresh('emails', refresh);
+  // Dossier spam de la boîte, dans sa propre table : rien d'autre dans le CRM ne le lit.
+  const spams = useCollection<EmailSpam>('emails_spam', { orderBy: { column: 'created_at', ascending: false } });
+  useRealtimeRefresh('emails_spam', spams.refresh);
   const contacts = useCollection<Contact>('contacts');
   const profiles = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
   const formateurs = useCollection<Formateur>('formateurs');
@@ -216,11 +220,12 @@ export default function Messagerie() {
         : "Réception indisponible : déployez « fetch-emails » et configurez l'IMAP (Paramètres ou secrets).");
       return;
     }
-    const n = (result.data as { imported?: number; skipped?: number; error?: string } | null);
+    const n = (result.data as { imported?: number; skipped?: number; spams?: number; error?: string } | null);
     void loadSyncInfo();
     if (n?.error) { alert(`Réception : ${n.error}`); return; }
     void refresh();
-    alert(`${n?.imported ?? 0} nouveau(x) message(s) importé(s).${n?.skipped ? ` ${n.skipped} ignoré(s) (expéditeur inconnu).` : ''}`);
+    void spams.refresh();
+    alert(`${n?.imported ?? 0} nouveau(x) message(s) importé(s).${n?.spams ? ` ${n.spams} classé(s) en spam.` : ''}${n?.skipped ? ` ${n.skipped} ignoré(s) (expéditeur inconnu).` : ''}`);
   };
 
   // ── Recherche plein texte, restreinte aux périmètres cochés ──
@@ -306,6 +311,40 @@ export default function Messagerie() {
   const sentList = sentAll.filter(sentMatches)
     .sort((a, b) => (atOf(a) < atOf(b) ? 1 : -1) * (chrono ? -1 : 1));
   const sentIA = sentAll.filter((e) => estIA(expediteurDe(e).origine)).length;
+
+  // ── Vue « Spams » ──
+  const dateSpam = (e: EmailSpam) => e.sent_at ?? e.created_at;
+  const nomContact = (id: string | null) => { const c = id ? contacts.data.find((x) => x.id === id) : null; return c ? fullName(c.prenom, c.nom) : null; };
+  const spamList = spams.data.filter((e) => {
+    const j = dateSpam(e).slice(0, 10);
+    if (dateDebut && j < dateDebut) return false;
+    if (dateFin && j > dateFin) return false;
+    if (!needle) return true;
+    if ((nomContact(e.contact_id) ?? '').toLowerCase().includes(needle)) return true;
+    if (scopes.has('expediteur') && (e.expediteur ?? '').toLowerCase().includes(needle)) return true;
+    if (scopes.has('destinataire') && e.destinataires.some((d) => d.toLowerCase().includes(needle))) return true;
+    if (scopes.has('objet') && e.sujet.toLowerCase().includes(needle)) return true;
+    if (scopes.has('corps') && (e.corps ?? '').toLowerCase().includes(needle)) return true;
+    return scopes.has('piece_jointe') && (e.attachments ?? []).some((a) => (a.filename ?? '').toLowerCase().includes(needle));
+  }).sort((a, b) => (dateSpam(a) < dateSpam(b) ? 1 : -1) * (chrono ? -1 : 1));
+
+  const recupererSpams = async (ids: string[]) => {
+    const { data: n, error } = await supabase.rpc('emails_spam_recuperer', { p_ids: ids });
+    if (error) { alert(error.message); return; }
+    if ((n ?? 0) < ids.length) alert(`${n ?? 0} message(s) récupéré(s) sur ${ids.length} : les autres ont déjà été traités ou sont réservés à la direction.`);
+    setSelection(new Set());
+    void refresh();
+    void spams.refresh();
+  };
+  const supprimerSpams = async (ids: string[]) => {
+    if (!confirm(`Supprimer ${ids.length} spam(s) du CRM ? Ils restent dans le dossier spam de la boîte mail.`)) return;
+    const { data: retires, error } = await supabase.from('emails_spam').delete().in('id', ids).select('id');
+    if (error) { alert(error.message); return; }
+    if ((retires?.length ?? 0) < ids.length) alert(`${retires?.length ?? 0} message(s) supprimé(s) sur ${ids.length} : les autres ont déjà été traités ou sont réservés à la direction.`);
+    setSelection(new Set());
+    void spams.refresh();
+  };
+
   const pastilles: { cle: string; label: string; n: number; actif: boolean; alerte?: boolean; choisir: () => void }[] = [
     { cle: 'a_repondre', label: 'À répondre', n: enCours.filter((c) => !c.answered).length, alerte: true, actif: view === 'conversations' && reponseFilter === 'non_repondu', choisir: () => { changeView('conversations'); setReponseFilter('non_repondu'); } },
     { cle: 'en_cours', label: 'En cours', n: enCours.length, actif: view === 'conversations' && reponseFilter === '', choisir: () => { changeView('conversations'); setReponseFilter(''); } },
@@ -315,6 +354,8 @@ export default function Messagerie() {
     { cle: 'envoyes', label: 'Envoyés', n: sentList.length, actif: view === 'envoyes', choisir: () => changeView('envoyes') },
     // Interlocuteurs inconnus : réservés à l'administrateur.
     ...(isAdmin ? [{ cle: 'orphelins', label: 'Non rattachés', n: orphelinsFiltres.length, actif: view === 'orphelins', choisir: () => changeView('orphelins') }] : []),
+    // En alerte seulement si un spam porte l'adresse d'un contact : c'est le cas à ne pas rater.
+    { cle: 'spams', label: 'Spams', n: spamList.length, alerte: spamList.some((e) => e.contact_id), actif: view === 'spams', choisir: () => changeView('spams') },
   ];
   const scopesRestreints = scopes.size !== ALL_SCOPES.length;
   const nbAvances = [dateDebut, dateFin, oppFilter, sortBy !== 'date', chrono, scopesRestreints].filter(Boolean).length;
@@ -368,7 +409,7 @@ export default function Messagerie() {
 
   // Sélection (par conversation -> tous ses messages)
   const convoIds = (c: Convo) => c.emails.map((e) => e.id);
-  const visibleIds = view === 'envoyes' ? sentList.map((e) => e.id) : convos.flatMap(convoIds);
+  const visibleIds = view === 'spams' ? spamList.map((e) => e.id) : view === 'envoyes' ? sentList.map((e) => e.id) : convos.flatMap(convoIds);
   const convoSelected = (c: Convo) => { const ids = convoIds(c); return ids.length > 0 && ids.every((id) => selection.has(id)); };
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selection.has(id));
   const toggleConvo = (c: Convo) => setSelection((s) => { const n = new Set(s); const ids = convoIds(c); const has = ids.every((id) => n.has(id)); ids.forEach((id) => (has ? n.delete(id) : n.add(id))); return n; });
@@ -430,6 +471,16 @@ export default function Messagerie() {
         </div>
       )}
 
+      {view === 'spams' && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p>Messages classés en indésirables par la boîte mail. Ne récupérez que ceux que vous attendiez : une adresse connue peut être imitée. Un message récupéré rejoint les conversations, à répondre.</p>
+            {sync?.spam_erreur && <p className="mt-1 font-medium">Dossier spam non relevé : {sync.spam_erreur}</p>}
+          </div>
+        </div>
+      )}
+
       {/* ── Recherche & filtres ─────────────────────────────────────────────── */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[240px] flex-1">
@@ -473,23 +524,39 @@ export default function Messagerie() {
         />
       )}
 
-      {!loading && visibleIds.length > 0 && (
+      {(view === 'spams' || !loading) && visibleIds.length > 0 && (
         <div className="mb-3 flex items-center justify-between gap-2">
           <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
-            <input type="checkbox" checked={allSelected} onChange={toggleAll} /> Tout sélectionner ({view === 'envoyes' ? sentList.length : convos.length})
+            <input type="checkbox" checked={allSelected} onChange={toggleAll} /> Tout sélectionner ({view === 'spams' ? spamList.length : view === 'envoyes' ? sentList.length : convos.length})
           </label>
           {selection.size > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted">{selection.size} message(s)</span>
               <Button variant="secondary" onClick={() => setSelection(new Set())}>Annuler</Button>
-              <Button variant="danger" onClick={bulkDelete}><Trash2 className="h-4 w-4" /> Supprimer</Button>
+              {view === 'spams' && <Button variant="secondary" onClick={() => recupererSpams([...selection])}><MailCheck className="h-4 w-4" /> Pas des spams</Button>}
+              <Button variant="danger" onClick={view === 'spams' ? () => supprimerSpams([...selection]) : bulkDelete}><Trash2 className="h-4 w-4" /> Supprimer</Button>
             </div>
           )}
         </div>
       )}
 
-      {loading ? (
+      {(view === 'spams' ? spams.loading && !spams.data.length : loading) ? (
         <div className="flex justify-center py-16"><Spinner className="h-7 w-7" /></div>
+      ) : view === 'spams' ? (
+        spams.error ? (
+          <EmptyState title="Spams indisponibles" message={spams.error} />
+        ) : spamList.length === 0 ? (
+          <EmptyState title="Aucun spam" message={spams.data.length ? 'Aucun spam ne correspond aux filtres.' : undefined} />
+        ) : (
+          <ListeSpams
+            spams={spamList}
+            selection={selection}
+            basculer={(id) => setSelection((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
+            nomContact={nomContact}
+            recuperer={recupererSpams}
+            remove={supprimerSpams}
+          />
+        )
       ) : view === 'envoyes' ? (
         sentList.length === 0 ? (
           <EmptyState title="Aucun e-mail envoyé" message={sentAll.length ? 'Aucun envoi ne correspond aux filtres.' : undefined} />
