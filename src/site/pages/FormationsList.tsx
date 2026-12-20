@@ -1,9 +1,11 @@
 // @ts-nocheck
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Header from '../components/Header';
 import SEO, { SITE_URL } from '../components/SEO';
 import Footer from '../components/Footer';
+import { CitationApprenant } from '../components/AvisApprenants';
+import { NOTE_APPRENANTS, NOTE_TEXTE } from '../data/avisApprenants';
 import { GraduationCap, Clock, Users, Euro, Award, CheckCircle, TrendingUp, MapPin } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -239,6 +241,12 @@ export default function FormationsList() {
     });
   const formations = [...merged, ...extras];
 
+  // Le bandeau de note du header mène ici (/formations#avis).
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (hash === '#avis') document.getElementById('avis')?.scrollIntoView();
+  }, [hash, key]);
+
   return (
     <div className="min-h-screen bg-white">
       <SEO
@@ -297,10 +305,19 @@ export default function FormationsList() {
               <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
                 <TrendingUp className="w-6 h-6 text-blue-600" />
               </div>
-              <div className="font-semibold text-neutral-950 mb-1">Résultats garantis</div>
-              <div className="text-sm text-neutral-600">95% de taux de satisfaction</div>
+              <div className="font-semibold text-neutral-950 mb-1">{NOTE_TEXTE} / {NOTE_APPRENANTS.sur}</div>
+              <div className="text-sm text-neutral-600">Note moyenne {NOTE_APPRENANTS.moment}</div>
             </div>
           </div>
+
+          <section id="avis" aria-labelledby="titre-avis" className="mb-16 scroll-mt-28">
+            <h2 id="titre-avis" className="tracking-tight text-2xl font-semibold text-neutral-950 mb-6">Ce que nos apprenants ont le plus apprécié</h2>
+            <div className="grid gap-6 lg:grid-cols-3">
+              <CitationApprenant avis="pedagogie" />
+              <CitationApprenant avis="formateur" />
+              <CitationApprenant avis="clarte" />
+            </div>
+          </section>
 
           <div className="space-y-8">
             {formations.map((formation, index) => {
@@ -446,7 +463,9 @@ export default function FormationsList() {
             })}
           </div>
 
-          <div className="mt-16 bg-orange-50 rounded-2xl p-8 sm:p-10 border border-orange-200">
+          <CitationApprenant avis="adaptation" className="mt-16" />
+
+          <div className="mt-6 bg-orange-50 rounded-2xl p-8 sm:p-10 border border-orange-200">
             <div className="text-center max-w-2xl mx-auto">
               <h2 className="tracking-tight text-2xl font-semibold text-neutral-950 mb-4">
                 Vous ne trouvez pas la formation qui vous convient ?

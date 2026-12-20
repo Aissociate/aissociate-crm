@@ -202,6 +202,12 @@ export type Email = {
   /** Qui a envoyé (sortants) — null sur les lignes anciennes et les entrants. */
   origine?: EmailOrigine | null; origine_libelle?: string | null;
 };
+/** Copie d'un message du dossier spam de la boîte, hors de `emails` tant qu'il n'est pas récupéré. */
+export type EmailSpam = {
+  id: string; message_id: string; expediteur: string | null; destinataires: string[];
+  sujet: string; corps: string | null; attachments: EmailAttachment[] | null;
+  contact_id: string | null; owner_id: string | null; sent_at: string | null; created_at: string;
+};
 export type EmailOrigine = 'utilisateur' | 'ia_assistant' | 'ia_studio' | 'automatique';
 export type PieceVersion = {
   id: string; piece_id: string; version: number; fichier_url: string | null;
@@ -593,6 +599,7 @@ export type Database = {
       kanban_colonnes: TableShape<KanbanColonne>;
       kanban_cartes: TableShape<KanbanCarte>;
       emails: TableShape<Email>;
+      emails_spam: TableShape<EmailSpam>;
       conversations_closes: TableShape<ConversationClose>;
       conversations: TableShape<Conversation>;
       signatures: TableShape<Signature>;
@@ -654,6 +661,7 @@ export type Database = {
     };
     Views: EmptyMap;
     Functions: {
+      emails_spam_recuperer: { Args: { p_ids: string[] }; Returns: number };
       agenda_periode: { Args: { p_debut: string; p_fin: string; p_profil?: string | null }; Returns: AgendaLigne[] };
       agenda_conflits: {
         Args: { p_profils: string[]; p_debut: string; p_fin: string; p_sauf?: string | null };

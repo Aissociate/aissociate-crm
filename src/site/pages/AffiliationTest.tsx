@@ -5,13 +5,15 @@ import Header from '../components/Header';
 import Footer from '../components/Footer';
 import SEO, { SITE_URL } from '../components/SEO';
 import { supabase } from '@/lib/supabase';
-import { CALC, OPEN, PROFIL, SJT, duree, parseNombre, rapportCRM, type Reponses } from '../data/testCommercial';
+import { CALC, OPEN, PROFIL, SJT, duree, parseNombre, rapportCandidat, rapportCRM, type Reponses } from '../data/testCommercial';
 
 /**
  * Test commercial des candidats partenaires (/affiliation/test), réservé aux commerciaux indépendants
  * (bouton dédié sur /affiliation ; les autres profils passent par le formulaire de candidature).
- * À la fin, les réponses et la note partent dans contact_requests (type « Partenariat (test commercial) ») :
- * le déclencheur lead_to_contact en fait un prospect + une opportunité dans le CRM, rapport complet dans le besoin.
+ * À la fin, les réponses et la note partent à la fonction recrutement-test, comme le test /recrutement :
+ * le candidat arrive dans Conseillers > Candidats et la direction est prévenue.
+ * Si cet envoi échoue, secours dans contact_requests (le déclencheur lead_to_contact en fait un contact du CRM),
+ * pour ne jamais perdre une candidature.
  * La note n'est jamais montrée au candidat. Les réponses sont gardées dans le navigateur s'il ferme la page.
  */
 const CLE = 'ais-test-commercial-site-v1';
@@ -107,8 +109,18 @@ export default function AffiliationTest() {
   const envoyer = async (d: Etat) => {
     if (piege) { aller('fin'); return; }
     setEnvoi(true); setErreur('');
-    const { texte, score } = rapportCRM(d);
     const I = d.identite;
+    const { data, error: echec } = await supabase.functions.invoke<{ ok?: boolean; erreur?: string }>('recrutement-test', {
+      body: { profil: I, rapport: rapportCandidat(d) },
+    });
+    if (!echec && data?.ok) {
+      setEnvoi(false);
+      setSt((s) => ({ ...s, envoye: true }));
+      aller('fin');
+      return;
+    }
+    console.error('[test commercial] envoi aux candidats impossible, secours par demande de contact :', echec?.message ?? data?.erreur);
+    const { texte, score } = rapportCRM(d);
     const { error } = await supabase.from('contact_requests').insert([{
       first_name: I.prenom?.trim() || null,
       last_name: I.nom?.trim() || '',

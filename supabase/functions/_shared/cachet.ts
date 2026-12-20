@@ -8,6 +8,7 @@
 //     alors posée PAR-DESSUS le cachet, comme sur un document signé à la main.
 // Sans image, rien n'est dessiné : le document garde sa zone de signature vide.
 import type { PDFDocument, PDFImage, PDFPage } from "npm:pdf-lib@1.17.1";
+import type { Signataire } from "./signataires.ts";
 
 // deno-lint-ignore no-explicit-any
 type Sb = any;
@@ -41,6 +42,25 @@ export async function chargerCachet(sb: Sb, org: Record<string, string>): Promis
     } catch (e) { console.error("cachet (base documentaire)", e); }
   }
   const [cachet, signature] = await Promise.all([telecharger(url), telecharger(org.signature_manuscrite_url)]);
+  return { cachet, signature };
+}
+
+/**
+ * Images d'un document signé par une personne précise : sa signature, et le
+ * cachet de l'organisme (à défaut, le document « cachet » de la base
+ * documentaire). Sans signataire choisi, le cachet seul : on n'appose jamais
+ * la signature de quelqu'un sous le nom d'un autre.
+ */
+export async function chargerCachetSignataire(sb: Sb, org: Record<string, string>, s: Signataire | null): Promise<ImagesCachet> {
+  let url: string | undefined = s?.cachet_url || org.signature_url || undefined;
+  if (!url) {
+    const { data, error } = await sb.from("documents").select("fichier_url")
+      .ilike("titre", "cachet").eq("statut", "actif")
+      .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) console.error("cachet (base documentaire)", error.message);
+    url = (data?.fichier_url as string | undefined) ?? undefined;
+  }
+  const [cachet, signature] = await Promise.all([telecharger(url), telecharger(s?.signature_url)]);
   return { cachet, signature };
 }
 

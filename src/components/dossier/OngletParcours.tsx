@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   FileSignature, FileText, Sparkles, Plus, Loader as Loader2, ClipboardCheck, Send, Copy, Check,
   FolderCheck, ExternalLink, RefreshCw, MessageSquareHeart, CalendarClock, GraduationCap, PenLine, X, ChevronDown, FileCheck2,
-  CalendarDays, Video, Link2, Unlink,
+  CalendarDays, Video, Link2, Unlink, Trash2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -19,7 +19,7 @@ import ConventionPositionnementModal, { type StagiaireDossier } from '@/componen
 import AttestationFifplModal from '@/components/dossier/AttestationFifplModal';
 import AttestationAgeficeModal from '@/components/dossier/AttestationAgeficeModal';
 import { formatDate, formatMoney, fullName, cn } from '@/lib/utils';
-import { copyToBucket, type Bucket } from '@/lib/storage';
+import { copyToBucket, fichiersIdentiques, type Bucket } from '@/lib/storage';
 import OngletCalendrier from '@/components/dossier/OngletCalendrier';
 import { lienVisioValide } from '@/lib/visio';
 import { appartientAuDossier, repartirParticipations, resumeEmargement, texteEmargement } from '@/lib/sessionsDossier';
@@ -121,7 +121,7 @@ export default function OngletParcours({
   /** À appeler quand une pièce du dossier a pu changer. */
   onChanged: () => void;
 }) {
-  const { session } = useAuth();
+  const { session, isManager } = useAuth();
   const userId = session?.user.id ?? null;
   const formations = useCollection<Formation>('formations', { orderBy: { column: 'intitule', ascending: true } });
   const toutesSessions = useCollection<SessionFormation>('sessions_formation', { orderBy: { column: 'date_debut', ascending: false } });
@@ -513,6 +513,28 @@ export default function OngletParcours({
 
   const optionsPlans = plans.map((p) => ({ value: p.id, label: p.nom, sub: `${p.duree_heures} h · ${formatDate(p.created_at)}` }));
   const pdfsDe = (kind: string) => pdfs.filter((d) => d.kind === kind);
+  // Attestations produites en clôture : suppression réservée à la direction, comme
+  // dans « Plans de formation ». La pièce du dossier est vidée avec elle si c'est
+  // bien ce document qui y est rangé (une version signée déposée à la main reste).
+  const supprimerAttestation = (d: PlanPdf) => appeler(`suppr-${d.id}`, async () => {
+    const piece = pieces.find((x) => x.libelle === PIECE_POUR[d.kind] && x.fichier_url);
+    const memeFichier = !!piece?.fichier_url && !!d.fichier_url
+      && await fichiersIdentiques({ bucket: 'plans', value: d.fichier_url }, { bucket: 'pieces', value: piece.fichier_url });
+    const suite = memeFichier ? ` Il sera aussi retiré de la pièce « ${piece.libelle} » du dossier.`
+      : piece ? ` La pièce « ${piece.libelle} » du dossier contient un autre fichier : elle est conservée.` : '';
+    if (!window.confirm(`Supprimer « ${d.titre} » du ${formatDate(d.created_at, 'dd/MM/yyyy HH:mm')} ?${suite}`)) return;
+    const { data, error } = await supabase.from('plan_pdfs').delete().eq('id', d.id).select('id');
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error('Document non supprimé : vos droits ne le permettent pas.');
+    if (memeFichier) {
+      const { error: ePiece } = await supabase.from('dossier_pieces')
+        .update({ fichier_url: null, statut: 'manquante' }).eq('id', piece.id);
+      if (ePiece) throw new Error(`Document supprimé, mais la pièce du dossier n'a pas pu être vidée : ${ePiece.message}`);
+      onChanged();
+    }
+    setInfo(`« ${d.titre} » supprimé${memeFichier ? ', et retiré des pièces du dossier' : ''}.`);
+  });
+
   const ligneDoc = (d: PlanPdf) => (
     <li key={d.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
       <Badge tone="info">{LIBELLE_KIND[d.kind] ?? d.kind}</Badge>
@@ -526,6 +548,12 @@ export default function OngletParcours({
         documentLabel={(LIBELLE_KIND[d.kind] ?? 'document').toLowerCase()}
         onDone={onChanged}
       />
+      {isManager && (d.kind === 'attestation' || d.kind === 'attestation_fifpl') && (
+        <Button variant="ghost" className="h-8 px-2 py-0" onClick={() => void supprimerAttestation(d)} disabled={!!busy}
+          title="Supprimer" aria-label={`Supprimer ${d.titre}`}>
+          {busy === `suppr-${d.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-red-600" />}
+        </Button>
+      )}
     </li>
   );
 

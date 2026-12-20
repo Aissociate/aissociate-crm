@@ -2,6 +2,8 @@
 import { Link } from 'react-router-dom';
 import Header from '../../components/Header';
 import Footer from '../../components/Footer';
+import { CitationApprenant, NoteApprenants } from '../../components/AvisApprenants';
+import { avisPour } from '../../data/avisApprenants';
 import { Clock, Users, CircleCheck as CheckCircle, Target, BookOpen, ArrowLeft, Euro } from 'lucide-react';
 import SEO, { SITE_URL } from '../../components/SEO';
 
@@ -45,6 +47,7 @@ export default function CrmFormationDetail({ f }) {
             {f.modalite ? <span className="inline-flex items-center gap-2"><Users className="w-5 h-5" /> {f.modalite}</span> : null}
             {f.prix ? <span className="inline-flex items-center gap-2"><Euro className="w-5 h-5" /> {Number(f.prix).toLocaleString('fr-FR')} €</span> : null}
           </div>
+          <NoteApprenants className="mt-4 text-neutral-300" />
         </div>
       </section>
       <section className="py-16">
@@ -63,6 +66,7 @@ export default function CrmFormationDetail({ f }) {
               <ul className="space-y-3">{program.map((p, i) => (<li key={i} className="flex items-start gap-3"><span className="font-semibold text-orange-600">{i + 1}.</span><span className="text-neutral-700">{p}</span></li>))}</ul>
             </div>
           )}
+          <CitationApprenant avis={avisPour(f.slug || f.id)} />
           <div className="bg-orange-50 rounded-2xl p-8 border border-orange-200 text-center">
             <h2 className="tracking-tight text-2xl font-semibold text-neutral-950 mb-3">Intéressé par cette formation ?</h2>
             <p className="text-neutral-600 mb-6">Demandez un devis personnalisé, finançable (CPF / OPCO / AGEFICE).</p>

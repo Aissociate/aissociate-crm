@@ -197,7 +197,24 @@ export function noter(d: Reponses) {
   return { global, verdict, ko, pct, sjtDet, calcDet, faibles, parts: { sjt: Math.round(sjtS), calc: Math.round(calcS), prof: Math.round(profS) } };
 }
 
-/** Rapport en texte, lisible tel quel dans la fiche du prospect du CRM. */
+/** Rapport structuré attendu par la fonction recrutement-test (Conseillers > Candidats). */
+export function rapportCandidat(d: Reponses) {
+  const s = noter(d);
+  return {
+    global: s.global, verdict: s.verdict, ko: s.ko.map((texte) => ({ texte })), parts: s.parts,
+    cls: s.ko.length ? 'bad' : s.global >= SEUIL_CONVOQUER ? 'good' : s.global >= SEUIL_ETUDIER ? 'warn' : 'bad',
+    competences: (Object.keys(COMPS) as Comp[]).map((k) => ({ libelle: COMPS[k], pct: s.pct[k] })),
+    a_creuser: s.faibles.map((k) => ({ libelle: COMPS[k], question: PROBES[k] })),
+    situations: s.sjtDet.map((x) => ({ competence: COMPS[x.q.c], question: x.q.q, reponse: x.o?.t ?? '', attendu: x.best.t, points: x.p })),
+    calculs: s.calcDet.map((x) => ({ question: x.c.q, reponse: x.v ?? '', attendu: `${x.c.a.toLocaleString('fr-FR')} ${x.c.unit}`, ok: x.ok })),
+    profil_declare: PROFIL.map((p) => { const o = p.opts.find((x) => x.k === d.profil[p.k]); return { question: p.q, reponse: o?.t ?? '', points: o?.p ?? 0 }; }),
+    ecrites: OPEN.map((o) => ({ question: o.q, reponse: (d.open[o.id] ?? '').trim() })),
+    duree_ms: d.debut && d.fin ? d.fin - d.debut : 0,
+    passe_le: d.fin ?? Date.now(),
+  };
+}
+
+/** Rapport en texte, pour le circuit de secours (demande de contact) si l'envoi aux candidats échoue. */
 export function rapportCRM(d: Reponses) {
   const s = noter(d);
   const I = d.identite;

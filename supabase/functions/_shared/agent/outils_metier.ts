@@ -944,6 +944,11 @@ export async function executerMetier(x: ExecMetier, outil: string, a: Record<str
         db.from("emargement_acces").select("participant_id, token").eq("session_id", sessionId),
       ]);
       const tokens = new Map((acces ?? []).map((r) => [r.participant_id, r.token]));
+      // Un lien expiré renvoyé tel quel serait refusé au stagiaire : on le rouvre pour 60 jours.
+      const { error: eP } = await db.from("emargement_acces")
+        .update({ expire_at: new Date(Date.now() + 60 * 86_400_000).toISOString() })
+        .eq("session_id", sessionId).lt("expire_at", new Date().toISOString());
+      if (eP) return echec(eP);
       const quand = `${new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} (${demis.map((d) => DEMIS[d].toLowerCase()).join(" et ")})`;
       const sujet = `Feuille d'émargement — ${s.titre}`;
       const envoyes: string[] = [], echecs: string[] = [];

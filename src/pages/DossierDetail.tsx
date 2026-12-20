@@ -7,6 +7,7 @@ import { useCollection } from '@/hooks/useCollection';
 import { PageHeader, Button, Card, Spinner, Badge, Field, Modal, ActionMenu, TONE_BADGE } from '@/components/ui';
 import { FileUpload, FileLink } from '@/components/FileUpload';
 import { copyToBucket } from '@/lib/storage';
+import { functionErrorMessage } from '@/lib/invokeError';
 import ContactFiche from '@/components/ContactFiche';
 import SignatureButton from '@/components/SignatureButton';
 import ComposeMessageModal, { type ComposeInitial } from '@/components/ComposeMessageModal';
@@ -318,7 +319,7 @@ export default function DossierDetail() {
       body: { action: 'code', token: s.token },
     });
     setRelanceId(null);
-    if (error) { alert("Envoi impossible. Vérifiez la configuration SMTP."); return; }
+    if (error) { alert(await functionErrorMessage(error, 'Envoi impossible')); return; }
     const err = (data as { error?: string } | null)?.error;
     if (err) { alert(err); return; }
     void load();
@@ -332,7 +333,8 @@ export default function DossierDetail() {
     setAutres((prev) => prev.filter((x) => x.id !== d.id));
   };
 
-  if (loading) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>;
+  // Un rechargement du même dossier garde l'écran en place (étapes dépliées, messages).
+  if (loading && dossier?.id !== id) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>;
   if (!dossier) return <div className="py-20 text-center text-muted">Dossier introuvable.</div>;
 
   const piecesOk = pieces.filter((p) => p.statut === 'validee').length;

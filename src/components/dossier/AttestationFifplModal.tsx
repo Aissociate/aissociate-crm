@@ -17,6 +17,11 @@ import { cn } from '@/lib/utils';
  */
 
 type Champs = Record<string, string>;
+/** Responsable enregistré dans les Paramètres, avec les champs qu'il renseigne. */
+type Signataire = {
+  signataire_id: string; signataire: string; fonction: string; signataire_nom: string;
+  a_signature: boolean; a_cachet_signe: boolean;
+};
 type Modalite = 'presentiel' | 'elearning' | 'blended';
 
 const MODALITES: { value: Modalite; label: string }[] = [
@@ -49,6 +54,7 @@ export default function AttestationFifplModal({
 }) {
   const [champs, setChamps] = useState<Champs>({});
   const [calcules, setCalcules] = useState<Champs | null>(null);
+  const [signataires, setSignataires] = useState<Signataire[]>([]);
   const [repris, setRepris] = useState(false);
   const [avertissements, setAvertissements] = useState<string[]>([]);
   const [remarques, setRemarques] = useState<string[]>([]);
@@ -75,6 +81,7 @@ export default function AttestationFifplModal({
         const frais = res.champs as Champs;
         const precedent = (res.precedent as Champs | null) ?? null;
         setCalcules(frais);
+        setSignataires((res.signataires as Signataire[] | undefined) ?? []);
         setAvertissements((res.avertissements as string[]) ?? []);
         // Une attestation déjà validée pour ce dossier : on rouvre sa saisie.
         setChamps(precedent ?? frais);
@@ -89,8 +96,18 @@ export default function AttestationFifplModal({
   }, [open, invoquer]);
 
   const changer = (cle: string, valeur: string) => {
-    setChamps((c) => ({ ...c, [cle]: valeur }));
+    // Un nom retouché à la main n'est plus celui du responsable choisi : sa signature n'est plus apposée.
+    const detache = cle === 'signataire' || cle === 'signataire_nom';
+    setChamps((c) => ({ ...c, [cle]: valeur, ...(detache ? { signataire_id: '' } : {}) }));
     setParIA((s) => { if (!s.has(cle)) return s; const n = new Set(s); n.delete(cle); return n; });
+  };
+
+  const choisirSignataire = (id: string) => {
+    const s = signataires.find((x) => x.signataire_id === id);
+    setChamps((c) => ({
+      ...c, signataire_id: id,
+      ...(s ? { signataire: s.signataire, fonction: s.fonction || c.fonction, signataire_nom: s.signataire_nom } : {}),
+    }));
   };
 
   const recalculer = () => {
@@ -117,13 +134,14 @@ export default function AttestationFifplModal({
       await invoquer({ action: 'generer', champs });
       onDone(champs.cachet === 'non'
         ? 'Attestation FIF PL produite sur le formulaire officiel. Elle reste à signer et à tamponner avant envoi.'
-        : 'Attestation FIF PL produite sur le formulaire officiel, avec le cachet et la signature de l\'organisme (s\'ils sont réglés dans Paramètres → Organisme).');
+        : 'Attestation FIF PL produite sur le formulaire officiel, avec le cachet' + (choisi?.a_signature || choisi?.a_cachet_signe ? ` et la signature de ${choisi.signataire}.` : '. Elle reste à signer avant envoi.'));
       onClose();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : String(e));
     } finally { setBusy(null); }
   };
 
+  const choisi = signataires.find((s) => s.signataire_id === champs.signataire_id) ?? null;
   const modalite = (champs.modalite || 'presentiel') as Modalite;
   const nda = (champs.nda ?? '').replace(/\D/g, '');
   const occupe = busy !== null;
@@ -215,6 +233,21 @@ export default function AttestationFifplModal({
           )}
 
           <Bloc titre="Organisme de formation">
+            {signataires.length > 0 && (
+              <div className="sm:col-span-6">
+                <label className="label" htmlFor="fifpl-signataire_id">Responsable qui signe</label>
+                <select id="fifpl-signataire_id" className="input" value={champs.signataire_id ?? ''} disabled={occupe}
+                  onChange={(e) => choisirSignataire(e.target.value)}>
+                  <option value="">Autre (nom saisi à la main, sans signature)</option>
+                  {signataires.map((s) => (
+                    <option key={s.signataire_id} value={s.signataire_id}>
+                      {s.signataire}{s.a_signature || s.a_cachet_signe ? '' : ' (signature à ajouter)'}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-muted">Renseigne le nom, la fonction et la signature apposée sur le document.</p>
+              </div>
+            )}
             {champ('signataire', 'Je soussigné', { large: 3, aide: "Nom du responsable de l'organisme" })}
             {champ('fonction', 'Fonction', { large: 3, aide: 'Fonction exacte' })}
             {champ('organisme', "Dénomination de l'organisme", { large: 3 })}
@@ -279,10 +312,13 @@ export default function AttestationFifplModal({
               <input type="checkbox" className="mt-0.5" checked={champs.cachet !== 'non'} disabled={occupe}
                 onChange={(e) => changer('cachet', e.target.checked ? 'oui' : 'non')} />
               <span>
-                Apposer le cachet et la signature de l'organisme
+                Apposer le cachet et la signature
                 <span className="block text-xs text-muted">
-                  Le cachet va dans le cadre « Cachet obligatoire », la signature sous le nom du signataire. Images réglées
-                  dans Paramètres → Organisme ; sans image, les cadres restent vides pour une signature à la main.
+                  {choisi?.a_signature
+                    ? `Le cachet va dans le cadre « Cachet obligatoire », la signature de ${choisi.signataire} sous son nom.`
+                    : choisi?.a_cachet_signe
+                      ? `Le cachet signé par ${choisi.signataire} va dans le cadre « Cachet obligatoire ». Le cadre sous son nom reste vide, faute de signature seule.`
+                      : `Seul le cachet est apposé : ${choisi ? `la signature de ${choisi.signataire} n'est pas enregistrée` : 'aucun responsable enregistré n\'est choisi'}. Les signatures se règlent dans Paramètres → Signataires.`}
                 </span>
               </span>
             </label>

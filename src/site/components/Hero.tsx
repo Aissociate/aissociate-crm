@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { NoteApprenants } from './AvisApprenants';
 import { Clock, Monitor, Brain, Users, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Logo } from '@/components/Logo';
@@ -29,6 +30,8 @@ export default function Hero() {
           <p className="text-xl sm:text-2xl text-neutral-300 mb-6 leading-relaxed font-light">
             Maîtriser l'IA en 3 jours
           </p>
+
+          <NoteApprenants className="mb-6 justify-center text-neutral-300" />
 
           <p className="text-base sm:text-lg text-neutral-400 mb-12 max-w-3xl mx-auto leading-relaxed">
             Développez des compétences concrètes en intelligence artificielle et gagnez en efficacité professionnelle en seulement 3 jours.

@@ -16,6 +16,8 @@ export const CLES = [
   "montant_ht", "montant_ttc", "fait_a", "fait_le", "signataire_nom",
   // « oui » : le cachet et la signature de l'organisme sont apposés sur le document
   "cachet",
+  // signataire choisi dans la liste des Paramètres (vide : nom saisi à la main)
+  "signataire_id",
 ] as const;
 export type Cle = typeof CLES[number];
 export type Champs = Record<Cle, string>;
@@ -32,7 +34,7 @@ export const CLES_DATE: Cle[] = ["date_debut", "date_fin", "p2_date_evaluation",
  * l'organisme, du signataire et du stagiaire vient toujours de la base.
  */
 export const CLES_IA: Cle[] = CLES.filter((c) =>
-  !["signataire", "fonction", "organisme", "nda", "stagiaire", "fait_a", "fait_le", "signataire_nom", "cachet"].includes(c));
+  !["signataire", "fonction", "organisme", "nda", "stagiaire", "fait_a", "fait_le", "signataire_nom", "cachet", "signataire_id"].includes(c));
 
 export function champsVides(): Champs {
   const c = Object.fromEntries(CLES.map((k) => [k, ""])) as Champs;

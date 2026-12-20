@@ -6,10 +6,11 @@ import { DEFAULT_TEMPLATES, type MessageTemplate } from '@/lib/messageTemplates'
 import { JetonsMcpCard } from '@/components/JetonsMcpCard';
 import type {
   AgeficeCfg, Ai, Blog, BrevoCfg, Chatbot, Imap, LinkedinCfg, MailActionsCfg, MetaAds, NewsletterCfg,
-  Organisme, Smtp,
+  Organisme, SignataireCfg, Smtp,
 } from './parametres/types';
 import { CarteStatut, CarteLinkedin, CarteMeta } from './parametres/CartesIntegrations';
 import { CarteOrganisme } from './parametres/CarteOrganisme';
+import { CarteSignataires } from './parametres/CarteSignataires';
 import { CarteSmtp, CarteImap, CarteSignature, UserSignaturesCard } from './parametres/CartesMessagerie';
 import { CarteModeles } from './parametres/CarteModeles';
 import { CarteIA, CarteActionsMail, CarteChatbot } from './parametres/CartesIA';
@@ -38,6 +39,7 @@ export default function Parametres() {
   const [newsletter, setNewsletter] = useState<NewsletterCfg>({ rgpd_only: true, sender_name: 'Aissociate' });
   const [brevo, setBrevo] = useState<BrevoCfg>({ sender_name: 'Aissociate' });
   const [signature, setSignature] = useState<SignatureCfg>({ mode: 'auto', include_sender: true });
+  const [signataires, setSignataires] = useState<SignataireCfg[]>([]);
   const [templates, setTemplates] = useState<MessageTemplate[]>(DEFAULT_TEMPLATES);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -45,9 +47,10 @@ export default function Parametres() {
 
   useEffect(() => {
     void (async () => {
-      const { data } = await supabase.from('parametres').select('*').in('cle', ['organisme', 'smtp', 'imap', 'ai', 'mail_actions', 'agefice', 'chatbot', 'blog', 'linkedin', 'meta_ads', 'newsletter', 'email_signature', 'brevo', 'message_templates']);
+      const { data } = await supabase.from('parametres').select('*').in('cle', ['organisme', 'smtp', 'imap', 'ai', 'mail_actions', 'agefice', 'chatbot', 'blog', 'linkedin', 'meta_ads', 'newsletter', 'email_signature', 'brevo', 'message_templates', 'signataires']);
       for (const row of data ?? []) {
         if (row.cle === 'organisme') setOrganisme((row.valeur as Organisme) ?? {});
+        if (row.cle === 'signataires') setSignataires((row.valeur as { items?: SignataireCfg[] } | null)?.items ?? []);
         if (row.cle === 'smtp') setSmtp((row.valeur as Smtp) ?? {});
         if (row.cle === 'imap') setImap({ port: 993, ...((row.valeur as Imap) ?? {}) });
         if (row.cle === 'ai') setAi((row.valeur as Ai) ?? {});
@@ -94,6 +97,7 @@ export default function Parametres() {
         <CarteLinkedin linkedin={linkedin} setLinkedin={setLinkedin} {...s} />
         <CarteMeta metaAds={metaAds} setMetaAds={setMetaAds} {...s} />
         <CarteOrganisme organisme={organisme} setOrganisme={setOrganisme} {...s} />
+        <CarteSignataires signataires={signataires} setSignataires={setSignataires} {...s} />
         <CarteSmtp smtp={smtp} setSmtp={setSmtp} {...s} />
         <CarteSignature signature={signature} setSignature={setSignature} organisme={organisme} {...s} />
         {/* Signatures propres à chaque utilisateur */}
