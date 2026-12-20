@@ -21,6 +21,7 @@ import { genererLienVisio, lienVisioValide, modaliteAvecVisio } from '@/lib/visi
 import EvenementAgenda from '@/components/EvenementAgenda';
 import MenuStatut, { type OptionMenu } from '@/components/MenuStatut';
 import { MOTIFS, STATUTS, TYPE_LABELS, choixStatuts, deReunion, enReunion, jourPlus, libelleStatut, versChamp } from '@/lib/agenda';
+import EnvoiVisioMail from '@/components/EnvoiVisioMail';
 import EnregistrementVisio from '@/components/EnregistrementVisio';
 import ConversationsContact from '@/components/ConversationsContact';
 import type {
@@ -124,6 +125,17 @@ export default function Calendrier() {
     if (!lienVisio) return;
     try { await navigator.clipboard.writeText(lienVisio); setLienCopie(true); setTimeout(() => setLienCopie(false), 1500); }
     catch { alert(lienVisio); }
+  };
+  const [mailVisio, setMailVisio] = useState(false);
+  /** Le mail annonce le lien et l'horaire : ils doivent être ceux enregistrés, pas une saisie en cours. */
+  const envoyerVisio = () => {
+    const s = sessions.find((x) => x.id === form.id);
+    if (!s || (s.lien_visio ?? '') !== form.lien_visio.trim() || s.titre !== form.titre
+      || versChamp(s.date_debut) !== form.debut || versChamp(s.date_fin) !== form.fin) {
+      alert("Enregistrez d'abord la session : le mail reprend son titre, ses horaires et son lien.");
+      return;
+    }
+    setMailVisio(true);
   };
 
   // `month` sert de date de référence pour les trois vues.
@@ -657,7 +669,7 @@ export default function Calendrier() {
       )}
 
       <Modal
-        open={open} onClose={() => setOpen(false)} wide
+        open={open} onClose={() => { if (!mailVisio) setOpen(false); }} wide
         title={form.id ? 'Modifier la session' : 'Nouvelle session'}
         footer={
           <>
@@ -710,6 +722,9 @@ export default function Calendrier() {
                     <a href={lienVisio} target="_blank" rel="noopener noreferrer" className="btn-secondary" title="Ouvrir la salle dans un nouvel onglet">
                       <ExternalLink className="h-4 w-4" /> Ouvrir
                     </a>
+                    <Button variant="secondary" onClick={envoyerVisio} title="Envoyer le lien aux participants">
+                      <Mail className="h-4 w-4" /> Envoyer par mail
+                    </Button>
                     <Button variant="ghost" onClick={() => { if (confirm('Générer un nouveau lien ? L\'ancien ne sera plus celui de la session : pensez à renvoyer la convocation.')) genererVisio(); }} title="Générer un nouveau lien">
                       <RefreshCw className="h-4 w-4" />
                     </Button>
@@ -807,6 +822,11 @@ export default function Calendrier() {
           </div>
         )}
       </Modal>
+
+      {open && mailVisio && lienVisio && (
+        <EnvoiVisioMail session={{ titre: form.titre, debut: form.debut, fin: form.fin, lien: lienVisio }}
+          participants={participants} contacts={contacts.data} onClose={() => setMailVisio(false)} />
+      )}
     </div>
   );
 }
