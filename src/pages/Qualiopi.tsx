@@ -113,7 +113,7 @@ export default function Qualiopi() {
       <div className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
         {([
           ['dossiers', 'Pièces par session', FolderArchive],
-          ['referentiel', 'Référentiel (32 indicateurs)', ShieldCheck],
+          ['referentiel', 'Référentiel (33 indicateurs)', ShieldCheck],
           ['questionnaires', 'Positionnement & évaluations', MessageSquare],
           ['documents', "Documents de l'organisme", FileCheck2],
           ['modeles', 'Modèles', FileText],

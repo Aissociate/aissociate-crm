@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
-import { LayoutDashboard, Users, Building2, TrendingUp, GraduationCap, FolderKanban, Mail, Send, UsersRound, CalendarDays, ListTodo, Settings, ShieldCheck, BadgeCheck, LogOut, Menu, X, Bug, Bot, ReceiptText, Newspaper, Mic, Search, FileSpreadsheet, Wallet, Sparkles, MoreHorizontal, ChevronDown, Image as ImageIcon } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, TrendingUp, GraduationCap, FolderKanban, Mail, Send, UsersRound, CalendarDays, ListTodo, Settings, ShieldCheck, BadgeCheck, LogOut, Menu, X, Bug, Bot, ReceiptText, Newspaper, Mic, Search, FileSpreadsheet, Wallet, Sparkles, MoreHorizontal, ChevronDown, Image as ImageIcon, ClipboardCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLE_LABELS } from '@/lib/constants';
 import { initials, cn, isConseillerInactif } from '@/lib/utils';
@@ -46,6 +46,14 @@ const PRINCIPAL: { title: string; items: NavItem[] }[] = [
       { to: '/calendrier', label: 'Calendrier', icon: CalendarDays },
       // L'Espace documentaire est un onglet de la conformité Qualiopi.
       { to: '/qualiopi', label: 'Qualiopi', icon: BadgeCheck },
+    ],
+  },
+  {
+    // À part de « Qualiopi » (preuves au quotidien) : un audit blanc juge, à une
+    // date donnée, Aissociate ou un organisme client.
+    title: 'Audit',
+    items: [
+      { to: '/audit-blanc', label: 'Audit blanc', icon: ClipboardCheck, managerOnly: true },
     ],
   },
 ];

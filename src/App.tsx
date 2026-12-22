@@ -32,6 +32,7 @@ const Formateurs = lazy(() => import('@/pages/Formateurs'));
 const Documents = lazy(() => import('@/pages/Documents'));
 const Images = lazy(() => import('@/pages/Images'));
 const Qualiopi = lazy(() => import('@/pages/Qualiopi'));
+const AuditBlanc = lazy(() => import('@/pages/AuditBlanc'));
 const Messagerie = lazy(() => import('@/pages/Messagerie'));
 const Assistant = lazy(() => import('@/pages/Assistant'));
 const Commande = lazy(() => import('@/pages/Commande'));
@@ -154,6 +155,7 @@ export default function App() {
         <Route path="/documents" element={<Documents />} />
         <Route path="/images" element={<Images />} />
         <Route path="/qualiopi" element={<Qualiopi />} />
+        <Route path="/audit-blanc" element={<ProtectedRoute managerOnly><AuditBlanc /></ProtectedRoute>} />
         <Route path="/positionnement" element={<Positionnement />} />
         <Route path="/evaluations" element={<Evaluations />} />
         <Route path="/evaluations/synthese" element={<SyntheseEvaluations />} />
