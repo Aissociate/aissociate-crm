@@ -11,9 +11,9 @@ export type OptionMenu = {
 };
 
 /** Petit menu flottant ouvert au point cliqué ; se ferme au clic dehors, au défilement ou avec Échap. */
-export default function MenuStatut({ x, y, titre, options, actuel, sousActuel, onChoix, onClose }: {
+export default function MenuStatut({ x, y, titre, options, actuel = '', sousActuel, onChoix, onClose }: {
   x: number; y: number; titre: string;
-  options: OptionMenu[]; actuel: string; sousActuel?: string | null;
+  options: OptionMenu[]; actuel?: string; sousActuel?: string | null;
   onChoix: (v: string, sous?: string) => void;
   onClose: () => void;
 }) {
@@ -54,7 +54,7 @@ export default function MenuStatut({ x, y, titre, options, actuel, sousActuel, o
 
   const ligne = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-fg enabled:hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50';
   return createPortal(
-    <div ref={ref} role="menu" aria-label={`Statut : ${titre}`} style={pos}
+    <div ref={ref} role="menu" aria-label={titre} style={pos}
       className="card fixed z-50 w-60 p-1.5 shadow-lg">
       <p className="truncate px-2 pb-1 pt-0.5 text-xs font-semibold text-muted">{niveau?.suite?.titre ?? titre}</p>
       {niveau?.suite ? (
