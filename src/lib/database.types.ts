@@ -449,6 +449,18 @@ export type QualiopiIndicateur = {
   preuves_attendues: string | null; nouvel_entrant: boolean;
   statut: QualiopiConformite; commentaire: string | null; updated_at: string;
 };
+// ─── Audit blanc Qualiopi (direction) ────────────────────────────────────────
+export type AuditOrganisme = Timestamps & {
+  id: string; nom: string; interne: boolean; entreprise_id: string | null;
+  site_web: string | null; created_by: string | null;
+};
+export type AuditBlanc = Timestamps & {
+  id: string; organisme_id: string; titre: string; referentiel_version: string;
+  /** Forme : `Cadrage` de _shared/qualiopi_referentiel.ts, à relire avec lireCadrage(). */
+  cadrage: Record<string, unknown>;
+  etat: 'cadrage' | 'en_cours' | 'valide'; responsable_id: string | null;
+  date_audit: string | null; created_by: string | null;
+};
 export type QualiopiPreuveDocument = {
   id: string; indicateur_numero: number; document_id: string; created_at: string;
 };
@@ -641,6 +653,8 @@ export type Database = {
       parametres: TableShape<Parametre>;
       contact_requests: TableShape<ContactRequest>;
       page_views: TableShape<PageView>;
+      audit_organismes: TableShape<AuditOrganisme>;
+      audits_blancs: TableShape<AuditBlanc>;
       qualiopi_criteres: TableShape<QualiopiCritere>;
       qualiopi_indicateurs: TableShape<QualiopiIndicateur>;
       qualiopi_preuve_document: TableShape<QualiopiPreuveDocument>;
