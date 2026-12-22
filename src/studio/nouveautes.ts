@@ -23,6 +23,17 @@ export type Nouveaute = {
 /** De la plus récente à la plus ancienne. */
 export const NOUVEAUTES: Nouveaute[] = [
   {
+    id: '2026-12-images-reseaux',
+    date: '2026-12-17',
+    titre: 'Vos images partent toujours dans un format accepté par le réseau',
+    texte: [
+      "Instagram, Threads et LinkedIn refusent certains formats d'image, dont le WebP souvent utilisé pour les visuels créés par vos agents. Ces images sont maintenant converties en JPG au moment de publier, y compris vos visuels déjà enregistrés et les publications à plusieurs images.",
+      "Si une image ne peut pas être convertie (image animée, fichier abîmé…), vous en êtes prévenu avant que la publication soit validée, avec la marche à suivre.",
+      "Une publication a échoué pour cette raison ? Ouvrez « Tous les livrables », filtre « Validé », dépliez la publication puis cliquez sur « Réessayer le dépôt ».",
+    ],
+    lien: { to: '/studio/aujourdhui/livrables', label: 'Voir tous les livrables' },
+  },
+  {
     id: '2026-12-stage-30-jours-missions',
     date: '2026-12-14',
     titre: 'Le stage dure 30 jours, et le travail de vos agents se compte en missions',
