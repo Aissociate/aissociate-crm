@@ -4,7 +4,8 @@
 
 /* ── Charte Aissociate (docs/charte) ──
    Jetons de marque, puis tokens sémantiques de l'interface (clair / sombre). */
-:root {
+/* .theme-clair : page publique à fond blanc, même si le CRM est en thème sombre. */
+:root, .theme-clair {
   --fond: #ffffff;
   --fond-alt: #f2ece4;
   --encre: #17120e;
