@@ -79,6 +79,7 @@ const SiteEspaceClient = lazy(() => import('@/site/pages/EspaceClient'));
 const SiteDemoRdv = lazy(() => import('@/site/pages/DemoRdv'));
 const SitePositionnement = lazy(() => import('@/site/pages/Positionnement'));
 const SiteEvaluation = lazy(() => import('@/site/pages/Evaluation'));
+const SiteDepotAudit = lazy(() => import('@/site/pages/DepotAudit'));
 
 function LazyFallback() {
   return (
@@ -128,6 +129,8 @@ export default function App() {
       <Route path="/demo/:token" element={<SiteDemoRdv />} />
       <Route path="/positionnement/:token" element={<SitePositionnement />} />
       <Route path="/evaluation/:token" element={<SiteEvaluation />} />
+      {/* Jeton après le « # » : jamais transmis au serveur web. */}
+      <Route path="/depot-audit" element={<SiteDepotAudit />} />
 
       {/* ── Studio IA : espace des entreprises clientes (login propre) ── */}
       <Route path="/studio/*" element={configured ? <StudioApp /> : <SupabaseNotice />} />
