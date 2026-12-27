@@ -1,14 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Plus } from 'lucide-react';
 import { useCollection } from '@/hooks/useCollection';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
+import { appelAudit, messageDe, type Suivi } from '@/lib/audit';
 import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SearchSelect, Spinner, Table } from '@/components/ui';
 import type { Tone } from '@/components/ui';
 import { CadrageAudit } from '@/components/audit/CadrageAudit';
+import { DepotClient } from '@/components/audit/DepotClient';
+import { EvaluationAudit } from '@/components/audit/EvaluationAudit';
 import { GrilleIndicateurs } from '@/components/audit/GrilleIndicateurs';
+import { PreuvesAudit } from '@/components/audit/PreuvesAudit';
 import type { AuditBlanc as Audit, AuditOrganisme, Entreprise, QualiopiCritere } from '@/lib/database.types';
 import {
   CADRAGE_VIDE, CATEGORIES, TYPES_AUDIT, VERSION_REFERENTIEL, construireGrille, lireCadrage,
@@ -151,6 +155,41 @@ function NouvelAudit({ organismes, onClose, onCree }: {
   );
 }
 
+const ONGLETS = [['cadrage', 'Cadrage'], ['preuves', 'Pièces'], ['evaluation', 'Évaluation'], ['depot', 'Dépôt du client']] as const;
+type Onglet = (typeof ONGLETS)[number][0];
+
+/** Pièces et avis de l'audit, relus tant que l'agent travaille. */
+function useSuivi(auditId: string) {
+  const [suivi, setSuivi] = useState<Suivi | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [lien, setLien] = useState<{ url: string; envoye: boolean } | null>(null);
+  // Une réponse partie avant une autre ne doit pas écraser la plus récente.
+  const tour = useRef(0);
+  const demander = useCallback(async (action: string, corps: Record<string, unknown> = {}) => {
+    const t = ++tour.current;
+    const r = await appelAudit<Suivi & { lien?: string; envoye?: boolean }>(action, { auditId, ...corps });
+    if (t === tour.current) setSuivi(r);
+    if (r.lien) setLien({ url: r.lien, envoye: Boolean(r.envoye) });
+  }, [auditId]);
+  const rafraichir = useCallback(() => demander('charger').catch((e) => setErreur(messageDe(e))), [demander]);
+  const agir = useCallback(async (action: string, corps?: Record<string, unknown>) => {
+    setErreur(null);
+    try { await demander(action, corps); return true; } catch (e) { setErreur(messageDe(e)); return false; }
+  }, [demander]);
+
+  useEffect(() => { void rafraichir(); }, [rafraichir]);
+  const travail = suivi !== null && suivi.audit.etat !== 'valide' && (
+    suivi.preuves.some((p) => p.lecture_etat === 'en_attente' || p.lecture_etat === 'en_cours')
+    || suivi.evaluations.some((e) => e.etat === 'en_attente' || e.etat === 'en_cours'));
+  useEffect(() => {
+    if (!travail) return;
+    // « reprendre » relance aussi ce qu'un redémarrage du serveur aurait interrompu.
+    const id = setInterval(() => { if (!document.hidden) void demander('reprendre').catch(() => undefined); }, 5000);
+    return () => clearInterval(id);
+  }, [travail, demander]);
+  return { suivi, erreur, setErreur, lien, rafraichir, agir };
+}
+
 function Detail({ audit, organisme, onRetour, onEnregistre }: {
   audit: Audit; organisme: string; onRetour: () => void; onEnregistre: () => Promise<void>;
 }) {
@@ -158,8 +197,12 @@ function Detail({ audit, organisme, onRetour, onEnregistre }: {
   const [cadrage, setCadrage] = useState(() => lireCadrage(audit.cadrage));
   const [enregistre, setEnregistre] = useState(() => JSON.stringify(lireCadrage(audit.cadrage)));
   const [envoi, setEnvoi] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
+  const [onglet, setOnglet] = useState<Onglet>('cadrage');
+  const { suivi, erreur, setErreur, lien, rafraichir, agir } = useSuivi(audit.id);
+  const fige = (suivi?.audit.etat ?? audit.etat) === 'valide';
 
+  // Les pièces et les avis suivent le cadrage enregistré, le seul que le serveur connaît.
+  const grilleEnregistree = useMemo(() => construireGrille(lireCadrage(JSON.parse(enregistre))), [enregistre]);
   const grille = useMemo(() => construireGrille(cadrage), [cadrage]);
   const applicables = grille.filter((l) => l.applicable).length;
   const modifie = JSON.stringify(cadrage) !== enregistre;
@@ -172,9 +215,9 @@ function Detail({ audit, organisme, onRetour, onEnregistre }: {
     setEnvoi(false);
     if (error || !data?.length) { setErreur(error?.message ?? "Le cadrage n'a pas été enregistré."); return; }
     setEnregistre(JSON.stringify(cadrage));
-    await onEnregistre();
+    await Promise.all([onEnregistre(), rafraichir()]);
   };
-  const retour = () => { if (!modifie || confirm('Quitter sans enregistrer le cadrage ?')) onRetour(); };
+  const retour = () => { if (!modifie || confirm('Quitter sans enregistrer le cadrage ?')) { void onEnregistre(); onRetour(); } };
 
   return (
     <div>
@@ -182,18 +225,34 @@ function Detail({ audit, organisme, onRetour, onEnregistre }: {
       <PageHeader
         title={`${audit.titre} : ${organisme}`}
         subtitle={`${type}, référentiel ${audit.referentiel_version}`}
-        actions={<Button onClick={() => void enregistrer()} disabled={envoi || !modifie}>{envoi && <Loader2 className="h-4 w-4 animate-spin" />}{modifie || envoi ? 'Enregistrer le cadrage' : 'Cadrage enregistré'}</Button>}
+        actions={onglet === 'cadrage' && !fige && <Button onClick={() => void enregistrer()} disabled={envoi || !modifie}>{envoi && <Loader2 className="h-4 w-4 animate-spin" />}{modifie || envoi ? 'Enregistrer le cadrage' : 'Cadrage enregistré'}</Button>}
       />
       {erreur && <p role="alert" className="mb-4 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">{erreur}</p>}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(300px,380px)_1fr]">
-        <Card><CadrageAudit cadrage={cadrage} onChange={setCadrage} /></Card>
+      {fige && <p className="mb-4 bg-emerald-500/10 px-4 py-3 text-sm text-fg">Audit clôturé{suivi?.audit.valide_le && ` le ${formatDate(suivi.audit.valide_le)}`} : il ne peut plus être modifié.{suivi?.audit.purge_le && !suivi.audit.purge_faite_le && ` Les pièces du client seront supprimées le ${formatDate(suivi.audit.purge_le)}.`}</p>}
+      <div role="tablist" aria-label="Étapes de l'audit" className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+        {ONGLETS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={onglet === id} onClick={() => { setErreur(null); setOnglet(id); }}
+            className={cn('shrink-0 border-b-2 px-3 py-2 text-sm font-medium', onglet === id ? 'border-brand-500 text-fg' : 'border-transparent text-muted hover:text-fg')}>
+            {label}{id === 'preuves' && suivi ? ` (${suivi.preuves.length})` : ''}
+          </button>
+        ))}
+      </div>
+      {onglet !== 'cadrage' && modifie && <p className="mb-4 bg-amber-500/10 px-4 py-3 text-sm text-fg">Le cadrage a changé sans être enregistré : cet onglet suit encore l'ancien.</p>}
+      {onglet !== 'cadrage' && !suivi && !erreur && <div className="flex justify-center py-16"><Spinner /></div>}
+      {suivi && onglet === 'preuves' && <PreuvesAudit auditId={audit.id} suivi={suivi} grille={grilleEnregistree} fige={fige} agir={agir} rafraichir={rafraichir} onErreur={setErreur} />}
+      {suivi && onglet === 'evaluation' && (suivi.bilan.applicables
+        ? <EvaluationAudit auditId={audit.id} suivi={suivi} grille={grilleEnregistree} criteres={criteres.data} fige={fige} agir={agir} />
+        : <EmptyState title="Cadrage à terminer" message="Choisissez au moins une catégorie et enregistrez le cadrage." />)}
+      {suivi && onglet === 'depot' && <DepotClient suivi={suivi} fige={fige} agir={agir} lien={lien} />}
+      {onglet === 'cadrage' && <div className="grid items-start gap-6 lg:grid-cols-[minmax(300px,380px)_1fr]">
+        <Card><fieldset disabled={fige}><CadrageAudit cadrage={cadrage} onChange={setCadrage} /></fieldset></Card>
         <div>
           <p className="mb-4 text-lg font-semibold text-fg" aria-live="polite">
             {cadrage.categories.length ? `${applicables} indicateurs applicables sur ${grille.length}` : 'Choisissez au moins une catégorie pour obtenir la grille'}
           </p>
           {cadrage.categories.length > 0 && <GrilleIndicateurs grille={grille} criteres={criteres.data} />}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

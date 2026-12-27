@@ -24,6 +24,8 @@ Disallow: /q
 Disallow: /evaluation/
 Disallow: /evaluations
 Disallow: /signature/
+Disallow: /depot-audit
+Disallow: /audit-blanc
 Disallow: /signature
 Disallow: /emargement/
 Disallow: /emargement
