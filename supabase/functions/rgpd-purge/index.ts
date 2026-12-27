@@ -6,6 +6,8 @@
 //                    → suppression des segments audio (bucket conversations),
 //                    la transcription et le compte-rendu sont conservés.
 //   mois_page_views  (déf. 24) : lignes analytics plus anciennes que N mois.
+// Audits blancs de clients : fichiers et textes des pièces supprimés à la date fixée à la
+// validation (audits_blancs.purge_le) ; avis et historique conservés, sans les citations.
 // Journalise chaque exécution dans job_runs.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
@@ -81,9 +83,30 @@ Deno.serve(async (req: Request) => {
     const { count: pageViews } = await sb.from("page_views")
       .delete({ count: "exact" }).lt("created_at", moisAvant(moisPageViews));
 
-    const message = `${candidatsPurges} candidat(s), ${audiosPurges} audio(s), ${pageViews ?? 0} page_view(s) purgés`;
+    // 4) Pièces des audits blancs de clients, à l'échéance fixée à la validation.
+    let auditsPurges = 0;
+    const { data: audits } = await sb.from("audits_blancs").select("id")
+      .eq("etat", "valide").lte("purge_le", new Date().toISOString().slice(0, 10)).is("purge_faite_le", null);
+    for (const a of audits ?? []) {
+      const { data: pieces, error: eLecture } = await sb.from("audit_preuves").select("chemin").eq("audit_id", a.id);
+      if (eLecture) throw new Error(`Audit ${a.id} : ${eLecture.message}`);
+      const chemins = (pieces ?? []).map((p) => p.chemin);
+      // Les lignes ne partent qu'après les fichiers : en cas d'échec, la purge suivante reprend.
+      if (chemins.length) {
+        const { error: eFichiers } = await sb.storage.from("audits").remove(chemins);
+        if (eFichiers) throw new Error(`Audit ${a.id} : ${eFichiers.message}`);
+      }
+      const { error: ePieces } = await sb.from("audit_preuves").delete().eq("audit_id", a.id);
+      if (ePieces) throw new Error(`Audit ${a.id} : ${ePieces.message}`);
+      const { error: eAvis } = await sb.from("audit_evaluations").update({ citations: [], declaration: null }).eq("audit_id", a.id);
+      if (eAvis) throw new Error(`Audit ${a.id} : ${eAvis.message}`);
+      const { error: eFin } = await sb.from("audits_blancs").update({ purge_faite_le: new Date().toISOString() }).eq("id", a.id);
+      if (!eFin) auditsPurges++;
+    }
+
+    const message = `${candidatsPurges} candidat(s), ${audiosPurges} audio(s), ${pageViews ?? 0} page_view(s), ${auditsPurges} audit(s) purgés`;
     await logRun(sb, startedAt, true, message, {
-      candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0,
+      candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0, audits: auditsPurges,
       delais: { moisCandidats, moisAudio, moisPageViews },
     });
     return json({ ok: true, candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0 });
