@@ -8,6 +8,7 @@ import { uploadFile, signedUrlFor, fileNameOf, type Bucket } from '@/lib/storage
 import { fullName, prochaineHeureOuvrable } from '@/lib/utils';
 import { buildSignatureHtml, signatureSummary, type SignatureCfg, type OrganismeInfo } from '@/lib/signature';
 import { linkifyHtml } from '@/lib/linkify';
+import { functionErrorMessage } from '@/lib/invokeError';
 import { basculerMarque } from '@/lib/miseEnFormeTexte';
 import { applyTemplateVars, templatesForCanal, DEFAULT_TEMPLATES, type MessageTemplate, type TemplateVars } from '@/lib/messageTemplates';
 import type { Dossier, Document, Contact, EmailCanal } from '@/lib/database.types';
@@ -278,7 +279,7 @@ export default function ComposeMessageModal({
       });
       if (fnError) {
         finalStatut = 'brouillon';
-        alert('Envoi SMTP échoué. Vérifiez la configuration SMTP dans Paramètres.\nLe message a été enregistré en brouillon.');
+        alert(`Envoi échoué : ${await functionErrorMessage(fnError, 'vérifiez la configuration SMTP dans Paramètres')}\nLe message a été enregistré en brouillon.`);
       }
     }
     const row = {
