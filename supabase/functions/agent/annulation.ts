@@ -85,6 +85,12 @@ export function planAnnulation(outil: string, a: Record<string, unknown>, res: R
       break;
     case "proposer_creation_dossier": etapes = r.existait_deja ? [] : supprimer("dossiers", id); break;
     case "proposer_inscription_session": etapes = r.deja_inscrit ? [] : supprimer("session_participants", id); break;
+    // Pièce existante : l'ancien fichier revient ; sinon la ligne créée disparaît.
+    case "proposer_rangement_fichier":
+      etapes = r.piece_avant && id
+        ? [{ op: "update", table: "dossier_pieces", id, valeurs: r.piece_avant as Record<string, unknown> }, ...supprimer("piece_versions", r.version_id)]
+        : supprimer(res.entite, id);
+      break;
     // La demande redevient « nouvelle », puis le contact créé pour elle disparaît.
     case "proposer_conversion_lead": etapes = [...avant, ...(r.contact_cree ? supprimer("contacts", id) : [])]; break;
     default: etapes = avant;

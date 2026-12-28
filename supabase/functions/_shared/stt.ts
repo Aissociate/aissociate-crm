@@ -15,6 +15,8 @@
 
 export const MODELE_STT_DEFAUT = "google/gemini-3.8-flash";
 export const MODELE_STT_SECOURS = "openai/gpt-4o-mini-transcribe";
+/** Mode vocal : transcription dédiée, plus rapide qu'un modèle de chat (`ai.model_stt_vocal`). */
+export const MODELE_STT_VOCAL = "mistralai/voxtral-small-transcribe-3-1";
 
 /** Formats audio acceptés en `input_audio` par le chat (doc OpenRouter). */
 const FORMATS_CHAT = new Set(["wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a"]);
@@ -58,7 +60,19 @@ export type DemandeStt = {
 
 export type ReponseStt = { ok: true; texte: string; modele: string } | { ok: false; erreur: string };
 
-const estModeleTranscription = (m: string) => /whisper|transcribe/i.test(m);
+const estModeleTranscription = (m: string) => /whisper|transcribe|scribe/i.test(m);
+/** Modèles qui acceptent une liste de termes à privilégier (`keyterms`). */
+const accepteVocabulaire = (m: string) => /voxtral|scribe-v3|openai\/gpt-transcribe|mai-transcribe/i.test(m);
+
+/**
+ * Termes à privilégier, 100 au plus. Les noms sont donnés mot à mot : tous les
+ * fournisseurs n'acceptent pas les espaces dans un terme.
+ */
+export function termesCles(vocabulaire: string[]): string[] {
+  const mots = [...VOCABULAIRE_METIER, ...vocabulaire].flatMap((v) => v.split(/[\s,;:()/]+/))
+    .filter((m) => m.length >= 3 && /^\p{Lu}/u.test(m));
+  return [...new Set(mots)].slice(0, 100);
+}
 
 function entetes(apiKey: string, titre: string): Record<string, string> {
   // Valeurs d'en-tête : ASCII uniquement (ByteString), sinon fetch lève avant l'envoi.
@@ -69,11 +83,18 @@ function entetes(apiKey: string, titre: string): Record<string, string> {
 }
 
 async function viaTranscription(d: DemandeStt, modele: string): Promise<ReponseStt> {
-  const resp = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
+  const termes = accepteVocabulaire(modele) ? termesCles(d.vocabulaire ?? []) : [];
+  const appeler = (avecTermes: boolean) => fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
     method: "POST",
     headers: entetes(d.apiKey, d.titre ?? "CRM AIssociate"),
-    body: JSON.stringify({ model: modele, language: "fr", input_audio: { data: d.audio, format: d.format } }),
+    body: JSON.stringify({
+      model: modele, language: "fr", input_audio: { data: d.audio, format: d.format },
+      ...(avecTermes ? { keyterms: termes } : {}),
+    }),
   });
+  let resp = await appeler(termes.length > 0);
+  // Liste de termes refusée : la transcription vaut mieux sans elle que pas du tout.
+  if (termes.length && resp.status === 400) resp = await appeler(false);
   if (!resp.ok) return { ok: false, erreur: `Transcription indisponible (${modele}, OpenRouter ${resp.status}).` };
   const out = await resp.json().catch(() => null);
   const texte = typeof out?.text === "string" ? out.text.trim() : "";

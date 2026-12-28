@@ -15,7 +15,7 @@ export default tseslint.config(
       '!src',
       '!src/**',
       'src/lib/__tests__/agentOutils.test.ts',
-      'src/lib/__tests__/mcpJeton.test.ts',
+      'src/lib/__tests__/mcpJeton.test.ts', 'src/lib/__tests__/assistantFichiers.test.ts',
     ],
   },
   {
