@@ -79,7 +79,7 @@ describe('lecture', () => {
     const f = vi.fn(async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '```json\n{"nature":"RIB","texte":""}\n```' } }] }) }));
     vi.stubGlobal('fetch', f);
     expect(await lireFichier(client, 'f1', { cle: 'k' })).toEqual({ ok: true, analyse: { nature: 'RIB' } });
-    expect(db.tables.ai_fichiers[0]).toMatchObject({ statut: 'lu' });
+    expect(db.tables.ai_fichiers[0]).toMatchObject({ statut: 'lu', lecture: { nature: 'RIB' } });
     expect(db.tables.ai_fichiers[0].texte).toContain('Exemple');
     await lireFichier(client, 'f1', { cle: 'k' });
     expect(f).toHaveBeenCalledTimes(1);

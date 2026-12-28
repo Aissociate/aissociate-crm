@@ -12,7 +12,7 @@ create table if not exists public.ai_fichiers (
   chemin          text not null unique,
   taille          integer,
   statut          text not null default 'recu' check (statut in ('recu', 'lu', 'erreur')),
-  analyse         jsonb,
+  lecture         jsonb,
   texte           text,
   erreur          text,
   created_at      timestamptz not null default now()

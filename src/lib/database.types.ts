@@ -418,7 +418,7 @@ export type McpJeton = {
 /** Fichier confié à l'assistant IA, en attente de rangement (bucket privé « assistant »). */
 export type AiFichier = {
   id: string; user_id: string; conversation_id: string | null; nom: string; chemin: string; taille: number | null;
-  statut: 'recu' | 'lu' | 'erreur'; analyse: Record<string, unknown> | null; texte: string | null;
+  statut: 'recu' | 'lu' | 'erreur'; lecture: Record<string, unknown> | null; texte: string | null;
   erreur: string | null; created_at: string;
 };
 export type AiActionStatut = 'proposee' | 'executee' | 'annulee' | 'erreur';
