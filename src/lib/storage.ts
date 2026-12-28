@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-export type Bucket = 'documents' | 'pieces' | 'cv' | 'formateurs' | 'plans' | 'devis' | 'factures' | 'coffre' | 'conseiller_coffre' | 'recrutement' | 'blog' | 'qualiopi' | 'emails';
+export type Bucket = 'documents' | 'pieces' | 'cv' | 'formateurs' | 'plans' | 'devis' | 'factures' | 'coffre' | 'conseiller_coffre' | 'recrutement' | 'blog' | 'qualiopi' | 'emails' | 'assistant';
 
 const PUBLIC_BUCKETS: Bucket[] = ['documents', 'blog'];
 

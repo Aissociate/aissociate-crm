@@ -7,7 +7,7 @@ export type Organisme = {
 };
 export type Smtp = { host?: string; port?: number; secure?: boolean; user?: string; from?: string; password?: string };
 export type Imap = { host?: string; port?: number; user?: string; password?: string };
-export type Ai = { provider?: string; model?: string; model_plan?: string; model_resume?: string; model_agent?: string; model_stt?: string; openrouter_key?: string; plan_prompt?: string };
+export type Ai = { provider?: string; model?: string; model_plan?: string; model_resume?: string; model_agent?: string; model_stt?: string; model_stt_vocal?: string; model_tts?: string; voix_tts?: string; openrouter_key?: string; plan_prompt?: string };
 export type MailActionsCfg = { enabled?: boolean; resume_ia?: boolean; max_par_passage?: number };
 export type AgeficeCfg = {
   demande_url?: string; prefet_region?: string;

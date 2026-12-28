@@ -6,13 +6,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Bot, Send, User, FileText, Sparkles, Plus, History, Check, X,
-  Wrench, CircleCheck, CircleX, TriangleAlert, Pencil, Eye, CheckCheck, AudioLines, Undo2, Paperclip, Square,
+  Wrench, CircleCheck, CircleX, TriangleAlert, Pencil, Eye, CheckCheck, AudioLines, Undo2, Paperclip, Square, Headphones,
 } from 'lucide-react';
 import { candidatsPiecesJointes, piecesDeArgs, type PieceJointeIA } from '@/lib/piecesJointesIA';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, Spinner, Badge } from '@/components/ui';
 import DicteeVocale from '@/components/DicteeVocale';
+import PanneauVocal from '@/components/PanneauVocal';
+import FichiersAssistant from '@/components/FichiersAssistant';
+import { useModeVocal } from '@/hooks/useModeVocal';
+import { FORMATS, useFichiersAssistant } from '@/hooks/useFichiersAssistant';
+import { micSupporte } from '@/lib/audioRecorder';
 import type { EntiteRef } from '@/components/ApercuEntite';
 import { appelAgent, defaireActionIA, etatAnnulation } from '@/lib/agentIA';
 import type { AiAction, AiConversation } from '@/lib/database.types';
@@ -41,6 +46,8 @@ const SUGGESTIONS_DEFAUT = [
 const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agent`;
 /** Message de suivi envoyé automatiquement après validation (affiché en note discrète). */
 const PREFIXE_SUIVI = '[Suivi]';
+
+const BOUTON_SAISIE = 'flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg border border-line text-muted transition hover:border-brand-300 hover:bg-surface-2 hover:text-brand-600 disabled:opacity-50 dark:hover:text-brand-400';
 
 /** Parse un flux SSE et invoque `onEvent(event, data)` pour chaque message. */
 async function readSse(res: Response, onEvent: (event: string, data: Record<string, unknown>) => void) {
@@ -83,13 +90,14 @@ const LIBELLES_ARGS: Record<string, string> = {
   formation_envisagee: 'Formation envisagée', financement_envisage: 'Financement', dates_session: 'Dates', nom_plan: 'Nom',
   statut_prospect: 'Statut', statut: 'Statut', etape: 'Étape', nom: 'Nom', prenom: 'Prénom',
   email: 'Email', telephone: 'Téléphone', ville: 'Ville', besoin_resume: 'Besoin',
+  libelle_piece: 'Pièce du dossier', categorie: 'Catégorie',
 };
 const CHAMPS_LONGS = new Set(['corps', 'message', 'note', 'description', 'besoin_resume', 'conditions', 'compte_rendu', 'notes', 'objectifs']);
 
-/** Arguments que l'utilisateur peut retoucher : textes, hors identifiants. */
+/** Arguments que l'utilisateur peut retoucher : textes, hors identifiants et destination d'un fichier. */
 function argsModifiables(action: AiAction): [string, string][] {
   return Object.entries(action.args ?? {})
-    .filter(([k, v]) => typeof v === 'string' && !k.endsWith('_id'))
+    .filter(([k, v]) => typeof v === 'string' && !k.endsWith('_id') && k !== 'destination')
     .map(([k, v]) => [k, v as string]);
 }
 
@@ -452,7 +460,7 @@ export default function AssistantChat({
     if (enAttente.some((a) => !decidees.includes(a.id))) return;
     const ids = aSuivre.current;
     aSuivre.current = [];
-    const utiles = ids.map((id) => actions[id]).filter((a) => a && !['proposer_envoi_email', 'proposer_envoi_attestation'].includes(a.outil));
+    const utiles = ids.map((id) => actions[id]).filter((a) => a && !['proposer_envoi_email', 'proposer_envoi_attestation', 'proposer_rangement_fichier'].includes(a.outil));
     if (!utiles.length) return;
     void ask(`${PREFIXE_SUIVI} J'ai validé : ${utiles.map((a) => a.description).join(' ; ')}. Enchaîne sur la suite que tu avais annoncée s'il y en a une (par exemple l'email avec le document créé en pièce jointe) ; sinon, confirme en une phrase.`);
   };
@@ -497,12 +505,25 @@ export default function AssistantChat({
   const arret = useRef<AbortController | null>(null);
   const arreter = () => arret.current?.abort();
 
-  const ask = async (question: string) => {
-    const q = question.trim();
-    if (!q || loading) return;
+  // Fichiers à ranger (bouton, glisser-déposer, coller) et conversation orale.
+  const depot = useFichiersAssistant(profile?.id);
+  const choixFichiers = useRef<HTMLInputElement>(null);
+  const [survol, setSurvol] = useState(false);
+  const vocal = useModeVocal({ repondre: (texte) => ask(texte, true), interrompre: arreter, occupe: loading });
+
+  /** Envoie la demande ; renvoie la réponse, ou null si elle n'a pas abouti. */
+  const ask = async (question: string, vocalDemande = false): Promise<string | null> => {
+    const joints = depot.fichiers.filter((f) => f.id);
+    const q = question.trim() || (joints.length ? 'Range ces fichiers au bon endroit dans le CRM.' : '');
+    if (vocalDemande && depot.enCours) return 'Un instant, je termine la lecture de vos fichiers.';
+    if (!q || loading || depot.enCours) return null;
+    let reponse: string | null = null;
     generation.current += 1;  // une reprise de session en vol ne doit plus écraser le fil
-    setMessages((m) => [...m, { role: 'user', content: q }]);
+    setMessages((m) => [...m, {
+      role: 'user', content: joints.length ? `${q}\n[Fichiers joints : ${joints.map((f) => f.nom).join(', ')}]` : q,
+    }]);
     setInput('');
+    depot.vider();
     setLoading(true);
     setLiveSteps([]);
 
@@ -521,7 +542,10 @@ export default function AssistantChat({
           Authorization: `Bearer ${token}`,
           apikey: import.meta.env.VITE_SUPABASE_ANON_KEY as string,
         },
-        body: JSON.stringify({ mode: 'chat', message: q, conversation_id: conversationId, contexte }),
+        body: JSON.stringify({ mode: 'chat', 
+          message: q, conversation_id: conversationId, contexte, vocal: vocalDemande || vocal.actif,
+          fichiers: joints.map((f) => f.id),
+        }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.headers.get('Content-Type')?.includes('text/event-stream')) {
@@ -545,6 +569,7 @@ export default function AssistantChat({
           if (entite) onEntite?.(entite);
         } else if (event === 'done') {
           finished = true;
+          reponse = String(data.answer ?? '');
           setMessages((m) => [...m, {
             role: 'assistant',
             content: String(data.answer ?? '—'),
@@ -566,6 +591,7 @@ export default function AssistantChat({
         }]);
         void loadConversations();
       } else {
+        reponse = "Je n'ai pas pu répondre. Le détail est affiché à l'écran.";
         setMessages((m) => [...m, {
           role: 'assistant',
           content: `⚠️ ${err instanceof Error ? err.message : String(err)}\n\nVérifiez le déploiement de l'Edge Function « agent » et la clé OpenRouter (Paramètres › IA).`,
@@ -576,6 +602,9 @@ export default function AssistantChat({
       setLoading(false);
       setLiveSteps([]);
     }
+    // Demande tapée ou suite d'une validation pendant une conversation orale : on la lit aussi.
+    if (reponse && !vocalDemande) vocal.dire(reponse);
+    return reponse;
   };
 
   // Envoi déclenché de l'extérieur : une seule fois par `id` (le mode strict de
@@ -589,7 +618,17 @@ export default function AssistantChat({
   }, [envoi]);
 
   return (
-    <div className={`relative flex min-h-0 flex-1 flex-col overflow-hidden ${jarvis ? '' : 'bg-surface'} ${compact || jarvis ? '' : 'rounded-xl border border-line'}`}>
+    <div
+      className={`relative flex min-h-0 flex-1 flex-col overflow-hidden ${jarvis ? '' : 'bg-surface'} ${compact || jarvis ? '' : 'rounded-xl border border-line'}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setSurvol(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSurvol(false); }}
+      onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); depot.ajouter(e.dataTransfer.files); } setSurvol(false); }}
+    >
+      {survol && (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center border-2 border-dashed border-brand-500 bg-surface/90 text-center">
+          <p className="font-medium text-fg">Déposez vos fichiers : l'assistant les lit et propose où les ranger.</p>
+        </div>
+      )}
       {/* Barre d'outils du fil : mode, historique, nouvelle conversation */}
       <div className={`flex items-center justify-between gap-2 ${jarvis ? '' : 'border-b border-line'} ${compact ? 'px-3 py-2' : 'px-4 py-2.5'}`}>
         <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
@@ -633,12 +672,15 @@ export default function AssistantChat({
        <div className={`space-y-4 ${jarvis ? 'mx-auto w-full max-w-3xl' : ''}`}>
         {messages.length === 0 && jarvis && (
           <div className="mx-auto max-w-2xl py-10 text-center">
-            <div className="orbe-ia mx-auto mb-6" aria-hidden="true" />
+            {micSupporte() ? (
+              <button type="button" onClick={vocal.demarrer} disabled={vocal.actif}
+                className="orbe-ia mx-auto mb-6 block" aria-label="Parler avec l'assistant" title="Parler avec l'assistant" />
+            ) : <div className="orbe-ia mx-auto mb-6" aria-hidden="true" />}
             <p className="text-2xl font-semibold text-fg">
               Bonjour{profile?.prenom ? ` ${profile.prenom}` : ''}, que fait-on ?
             </p>
             <p className="mt-2 text-sm text-muted">
-              Dites ou écrivez ce qui s'est passé ou ce que vous voulez obtenir. Je consulte le CRM
+              Touchez le cercle pour me parler, ou écrivez ce que vous voulez obtenir. Déposez un fichier : je propose où le ranger. Je consulte le CRM
               {isManager ? ' (accès direction)' : ' (périmètre conseiller)'} et je vous propose les actions : rien ne s'exécute sans votre validation.
             </p>
             <div className="mt-6 grid gap-2 sm:grid-cols-2">
@@ -657,7 +699,8 @@ export default function AssistantChat({
             <p className="font-medium text-fg">{contexte ? `Posez une question sur ${contexte.label}` : 'Posez une question, ou demandez une action'}</p>
             <p className="mt-1 text-sm text-muted">
               L'assistant consulte vos données en direct{isManager ? ' (accès direction)' : ' (périmètre conseiller)'} et
-              peut préparer relances, statuts, emails… chaque action vous est soumise pour validation.
+              peut préparer relances, statuts, emails… Confiez-lui aussi vos fichiers : il propose où les ranger.
+              Chaque action vous est soumise pour validation.
             </p>
             <div className={`mt-5 grid gap-2 ${compact ? '' : 'sm:grid-cols-2'}`}>
               {suggestions.map((s) => (
@@ -752,6 +795,13 @@ export default function AssistantChat({
 
       {panneauSaisie}
 
+      <PanneauVocal
+        etat={vocal.etat} etape={liveSteps.at(-1)?.label} phrase={vocal.phrase} erreur={vocal.erreur}
+        muet={vocal.muet} enAttente={enAttente.length} cercle={vocal.cercle}
+        onToucher={vocal.toucher} onMuet={vocal.basculerMuet} onFermer={vocal.fermer}
+      />
+      <FichiersAssistant fichiers={depot.fichiers} onRetirer={depot.retirer} />
+
       {/* Saisie */}
       <form
         onSubmit={(e) => { e.preventDefault(); void ask(input); }}
@@ -766,17 +816,37 @@ export default function AssistantChat({
             <AudioLines className="h-5 w-5" />
           </button>
         )}
-        <DicteeVocale
-          disabled={loading}
-          onTexte={(t) => setInput((v) => (v ? `${v.trimEnd()} ${t}` : t))}
-          onErreur={(msg) => setMessages((m) => [...m, { role: 'assistant', content: `⚠️ Dictée : ${msg}` }])}
-        />
+        <input ref={choixFichiers} type="file" multiple accept={FORMATS} className="hidden" aria-label="Fichiers à ranger"
+          onChange={(e) => { if (e.target.files) depot.ajouter(e.target.files); e.target.value = ''; }} />
+        <button type="button" onClick={() => choixFichiers.current?.click()} disabled={loading}
+          title="Joindre des fichiers à ranger dans le CRM"
+          className={BOUTON_SAISIE}>
+          <Paperclip className="h-4 w-4" />
+        </button>
+        {/* Le micro ne sert qu'à une chose à la fois : la dictée s'efface pendant la conversation. */}
+        {!vocal.actif && (
+          <>
+            <DicteeVocale
+              disabled={loading}
+              onTexte={(t) => setInput((v) => (v ? `${v.trimEnd()} ${t}` : t))}
+              onErreur={(msg) => setMessages((m) => [...m, { role: 'assistant', content: `⚠️ Dictée : ${msg}` }])}
+            />
+            {micSupporte() && (
+              <button type="button" onClick={vocal.demarrer} disabled={loading}
+                title="Parler avec l'assistant (conversation à voix haute)"
+                className={BOUTON_SAISIE}>
+                <Headphones className="h-4 w-4" />
+              </button>
+            )}
+          </>
+        )}
         <textarea
           className="input max-h-40 min-h-[44px] flex-1 resize-none"
           placeholder={jarvis ? "Ex. : j'ai eu Cyril Martin, il attend un devis pour 3 personnes…" : "Votre question ou votre demande d'action…"}
           value={input}
           rows={1}
           onChange={(e) => setInput(e.target.value)}
+          onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); depot.ajouter(e.clipboardData.files); } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void ask(input); } }}
           disabled={loading}
         />
@@ -785,7 +855,7 @@ export default function AssistantChat({
             <Square className="h-4 w-4 fill-current" />{compact ? '' : ' Stop'}
           </Button>
         ) : (
-          <Button type="submit" disabled={!input.trim()}><Send className="h-4 w-4" />{compact ? '' : ' Envoyer'}</Button>
+          <Button type="submit" disabled={depot.enCours || (!input.trim() && !depot.fichiers.some((f) => f.id))}><Send className="h-4 w-4" />{compact ? '' : ' Envoyer'}</Button>
         )}
       </form>
     </div>

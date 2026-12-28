@@ -31,6 +31,15 @@ export function CarteIA({
         <Field label="Modèle de transcription vocale" hint="Dictée et conversations enregistrées — défaut : google/gemini-3.8-flash (avec le vocabulaire du CRM, ~0,0015 $/min). Un id « whisper » ou « transcribe » utilise la transcription brute. Repli automatique sur openai/gpt-4o-mini-transcribe.">
           <input className="input" value={ai.model_stt ?? ''} onChange={(e) => setAi({ ...ai, model_stt: e.target.value })} placeholder="google/gemini-3.8-flash" />
         </Field>
+        <Field label="Mode vocal : modèle d'écoute" hint="Transcrit vos phrases en conversation — défaut : mistralai/voxtral-small-transcribe-3-1 (~0,004 $/min)">
+          <input className="input" value={ai.model_stt_vocal ?? ''} onChange={(e) => setAi({ ...ai, model_stt_vocal: e.target.value })} placeholder="mistralai/voxtral-small-transcribe-3-1" />
+        </Field>
+        <Field label="Mode vocal : modèle de voix" hint="Lit les réponses — défaut : mistralai/voxtral-mini-tts-3-1 (~0,013 $ pour 1 000 caractères). Repli : elevenlabs/eleven-v4-turbo, puis la voix du navigateur.">
+          <input className="input" value={ai.model_tts ?? ''} onChange={(e) => setAi({ ...ai, model_tts: e.target.value })} placeholder="mistralai/voxtral-mini-tts-3-1" />
+        </Field>
+        <Field label="Mode vocal : voix" hint="Nom de voix propre au modèle choisi — vide = voix française par défaut. Voxtral : fr_marie_neutral, fr_marie_happy…">
+          <input className="input" value={ai.voix_tts ?? ''} onChange={(e) => setAi({ ...ai, voix_tts: e.target.value })} placeholder="fr_marie_neutral" />
+        </Field>
         <div className="lg:col-span-2">
           <Field label="Prompt de génération (configurable)" hint="Doit demander une réponse JSON {titre, sections:[{titre,contenu}]}">
             <textarea className="input" rows={6} value={ai.plan_prompt ?? ''} onChange={(e) => setAi({ ...ai, plan_prompt: e.target.value })} />

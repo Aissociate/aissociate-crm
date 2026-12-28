@@ -11,6 +11,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { decrireMetier, definitionsMetier, lireMetier } from "./outils_metier.ts";
 import { lienVisioValide } from "../visio.ts";
 import { decrirePiecesJointes, listerPiecesJointes, NOTE_ATTESTATION } from "./pieces_jointes.ts";
+import { decrireRangement, definitionsFichiers, lireTexteFichier, OUTIL_RANGEMENT } from "./fichiers.ts";
 import { connaissanceSite, SITE, type SujetSite } from "../site_aissociate.ts";
 
 export type Droits = {
@@ -30,6 +31,8 @@ export type Ctx = {
   conversationId: string | null;
   emit: (event: string, payload: unknown) => void;
   sources: { label: string; url: string | null }[];
+  /** Des fichiers ont été confiés dans la conversation : ouvre les outils de rangement. */
+  avecFichiers?: boolean;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -158,6 +161,7 @@ export function buildTools(ctx: Ctx) {
   }
   // Commercial, formation et documents : voir outils_metier.ts.
   definitionsMetier(ctx, tool);
+  if (ctx.avecFichiers) definitionsFichiers(tool, ctx.isDirection);
   return t;
 }
 
@@ -428,6 +432,8 @@ export async function runReadTool(ctx: Ctx, name: string, a: Record<string, unkn
       return { source: SITE, contenu: connaissanceSite(sujet) };
     }
 
+    case "lire_fichier_recu": return await lireTexteFichier(db, a);
+
     default:
       return (await lireMetier(ctx, name, a)) ?? { erreur: `Outil inconnu : ${name}` };
   }
@@ -478,6 +484,7 @@ async function buildProposalDescription(ctx: Ctx, name: string, a: Record<string
       if (!data) return { erreur: "Dossier introuvable (ou hors périmètre)." };
       return `Passer le dossier ${data.reference} (${data.intitule}) au statut « ${a.statut} »`;
     }
+    case OUTIL_RANGEMENT: return await decrireRangement(db, a);
     default: return (await decrireMetier(ctx, name, a)) ?? { erreur: `Proposition inconnue : ${name}` };
   }
 }

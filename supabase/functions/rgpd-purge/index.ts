@@ -6,6 +6,8 @@
 //                    → suppression des segments audio (bucket conversations),
 //                    la transcription et le compte-rendu sont conservés.
 //   mois_page_views  (déf. 24) : lignes analytics plus anciennes que N mois.
+// Fichiers confiés à l'assistant IA : dépôts supprimés au bout de 30 jours (ceux qui ont
+// été rangés vivent dans leur propre bucket).
 // Audits blancs de clients : fichiers et textes des pièces supprimés à la date fixée à la
 // validation (audits_blancs.purge_le) ; avis et historique conservés, sans les citations.
 // Journalise chaque exécution dans job_runs.
@@ -104,9 +106,21 @@ Deno.serve(async (req: Request) => {
       if (!eFin) auditsPurges++;
     }
 
-    const message = `${candidatsPurges} candidat(s), ${audiosPurges} audio(s), ${pageViews ?? 0} page_view(s), ${auditsPurges} audit(s) purgés`;
+    // Dépôts de l'assistant IA : le fichier d'abord, la ligne ensuite.
+    let depotsPurges = 0;
+    const { data: depots } = await sb.from("ai_fichiers").select("id, chemin")
+      .lt("created_at", new Date(Date.now() - 30 * 86400_000).toISOString()).limit(500);
+    if (depots?.length) {
+      const { error: eFichiers } = await sb.storage.from("assistant").remove(depots.map((d) => String(d.chemin)));
+      if (eFichiers) throw new Error(`Dépôts de l'assistant : ${eFichiers.message}`);
+      const { error: eLignes } = await sb.from("ai_fichiers").delete().in("id", depots.map((d) => d.id));
+      if (eLignes) throw new Error(`Dépôts de l'assistant : ${eLignes.message}`);
+      depotsPurges = depots.length;
+    }
+
+    const message = `${candidatsPurges} candidat(s), ${audiosPurges} audio(s), ${pageViews ?? 0} page_view(s), ${auditsPurges} audit(s), ${depotsPurges} dépôt(s) de l'assistant purgés`;
     await logRun(sb, startedAt, true, message, {
-      candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0, audits: auditsPurges,
+      candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0, audits: auditsPurges, depots: depotsPurges,
       delais: { moisCandidats, moisAudio, moisPageViews },
     });
     return json({ ok: true, candidats: candidatsPurges, audios: audiosPurges, page_views: pageViews ?? 0 });
