@@ -3,11 +3,15 @@
 //   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM
 // Appelants : clé de service, ou utilisateur du CRM actif et approuvé (401/403 sinon).
 // Pièces jointes : fichiers de notre stockage seulement (_shared/envoi_autorise.ts).
+// Tout message est relu par le contrôleur indépendant (_shared/controle) : 422 et
+// { controle } si une erreur est trouvée. Seuls les messages types écrits par le
+// code (code de signature, lien d'émargement…) en sont dispensés, avec `modele: true`.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import nodemailer from "npm:nodemailer@6.9.15";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { controlerAppelant, controlerPieces } from "../_shared/envoi_autorise.ts";
+import { controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -25,6 +29,17 @@ interface EmailPayload {
   // Pièces jointes issues de l'espace documentaire : { nom de fichier, URL
   // publique ou signée du stockage }. Contrôlées par controlerPieces.
   attachments?: unknown;
+  /** Texte fixe écrit par le code, sans rédaction IA ni humaine : pas de relecture. */
+  modele?: boolean;
+  /** « ia » : une affirmation sans source bloque. Défaut : ia pour un serveur, utilisateur sinon. */
+  origine?: "ia" | "utilisateur";
+  /** Ce que l'utilisateur a demandé à l'IA (référence du contrôleur). */
+  demande?: string;
+  contact_id?: string | null;
+  /** L'utilisateur a lu les remarques et envoie quand même (jamais pour un lien mort). */
+  forcer?: boolean;
+  /** Contrôle sans envoi (message WhatsApp). */
+  verifier_seulement?: boolean;
 }
 
 interface SmtpConfig {
@@ -67,9 +82,10 @@ Deno.serve(async (req: Request) => {
     const baseApi = Deno.env.get("SUPABASE_URL")!;
     const cleService = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const sb = createClient(baseApi, cleService);
+    let userId: string | null = null;
     const acces = await controlerAppelant(req.headers.get("Authorization"), {
       cleService,
-      utilisateur: async (jeton) => (await sb.auth.getUser(jeton)).data.user?.id ?? null,
+      utilisateur: async (jeton) => (userId = (await sb.auth.getUser(jeton)).data.user?.id ?? null),
       profil: async (id) => {
         const { data, error } = await sb.from("profiles").select("role, is_admin, actif, approved").eq("id", id).maybeSingle();
         if (error) throw new Error(`Lecture du profil : ${error.message}`);
@@ -78,7 +94,8 @@ Deno.serve(async (req: Request) => {
     });
     if (!acces.ok) return json({ error: acces.erreur }, acces.statut);
 
-    const { to, cc, bcc, subject, html, text, attachments } = (await req.json()) as EmailPayload;
+    const charge = (await req.json()) as EmailPayload;
+    const { to, cc, bcc, subject, html, text, attachments } = charge;
     const toList = (Array.isArray(to) ? to : to ? [to] : []).filter(Boolean);
     const ccList = (Array.isArray(cc) ? cc : cc ? [cc] : []).filter(Boolean);
     const bccList = (Array.isArray(bcc) ? bcc : bcc ? [bcc] : []).filter(Boolean);
@@ -93,6 +110,20 @@ Deno.serve(async (req: Request) => {
     // Nodemailer récupère chaque pièce jointe depuis son URL (path).
     const jointes = controlerPieces(attachments, { baseApi, service: acces.appelant === "service" });
     if (!jointes.ok) return json({ error: jointes.erreur }, 400);
+
+    if (charge.modele !== true || charge.verifier_seulement) {
+      const service = acces.appelant === "service";
+      const controle = await controlerEnvoi(sb, {
+        canal: charge.verifier_seulement ? "whatsapp" : "email",
+        origine: charge.origine === "ia" || charge.origine === "utilisateur" ? charge.origine : service ? "ia" : "utilisateur",
+        destinataires: charge.verifier_seulement ? [] : [...toList, ...ccList, ...bccList], contactId: charge.contact_id ?? null,
+        sujet: subject, texte: text, html, pieces: jointes.pieces.map((p) => p.filename),
+        demande: typeof charge.demande === "string" ? charge.demande : undefined,
+        // Passer outre est une décision humaine : jamais une fonction serveur.
+      }, { forcer: charge.forcer === true && !service, userId });
+      if (!controle.ok) return json({ error: messageControle(controle), controle }, 422);
+      if (charge.verifier_seulement) return json({ ok: true, controle });
+    }
 
     const cfg = await loadSmtp(sb);
     if (!cfg.host || !cfg.user || !cfg.pass || !cfg.from) {

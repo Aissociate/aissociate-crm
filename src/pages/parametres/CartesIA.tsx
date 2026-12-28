@@ -28,6 +28,9 @@ export function CarteIA({
         <Field label="Modèle de l'assistant (agent)" hint="Doit gérer le tool calling de façon fiable — défaut : anthropic/claude-sonnet-4.5">
           <input className="input" value={ai.model_agent ?? ''} onChange={(e) => setAi({ ...ai, model_agent: e.target.value })} placeholder="anthropic/claude-sonnet-4.5" />
         </Field>
+        <Field label="Modèle du contrôleur des envois" hint="Relit chaque message avant son départ. Doit différer du modèle de l'assistant, sinon un autre est pris d'office — défaut : anthropic/claude-sonnet-5.6">
+          <input className="input" value={ai.model_controle ?? ''} onChange={(e) => setAi({ ...ai, model_controle: e.target.value })} placeholder="anthropic/claude-sonnet-5.6" />
+        </Field>
         <Field label="Modèle de transcription vocale" hint="Dictée et conversations enregistrées — défaut : google/gemini-3.8-flash (avec le vocabulaire du CRM, ~0,0015 $/min). Un id « whisper » ou « transcribe » utilise la transcription brute. Repli automatique sur openai/gpt-4o-mini-transcribe.">
           <input className="input" value={ai.model_stt ?? ''} onChange={(e) => setAi({ ...ai, model_stt: e.target.value })} placeholder="google/gemini-3.8-flash" />
         </Field>

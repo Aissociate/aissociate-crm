@@ -8,10 +8,11 @@ import { uploadFile, signedUrlFor, fileNameOf, type Bucket } from '@/lib/storage
 import { fullName, prochaineHeureOuvrable } from '@/lib/utils';
 import { buildSignatureHtml, signatureSummary, type SignatureCfg, type OrganismeInfo } from '@/lib/signature';
 import { linkifyHtml } from '@/lib/linkify';
-import { functionErrorMessage } from '@/lib/invokeError';
 import { basculerMarque } from '@/lib/miseEnFormeTexte';
 import { applyTemplateVars, templatesForCanal, DEFAULT_TEMPLATES, type MessageTemplate, type TemplateVars } from '@/lib/messageTemplates';
 import type { Dossier, Document, Contact, EmailCanal } from '@/lib/database.types';
+import { appelerControle, type Controle } from '@/lib/controleEnvoi';
+import { AvisControle } from './AvisControle';
 
 type SmtpCfg = { host?: string; user?: string; password?: string; from?: string };
 // `bucket` : pièce reçue stockée en privé (transfert d'un message), à signer à l'envoi.
@@ -245,16 +246,32 @@ export default function ComposeMessageModal({
       .some((e) => e && adresses.includes(e.trim().toLowerCase())))?.id ?? null;
   };
 
-  const send = async (statut: 'brouillon' | 'envoye') => {
+  // Relecture par le contrôleur (serveur) : remarques à lire avant de décider.
+  const [controle, setControle] = useState<Controle | null>(null);
+
+  const send = async (statut: 'brouillon' | 'envoye', forcer = false) => {
     setSaving(true);
+    setControle(null);
     const cibleId = contactCible();
     const attachments: Attachment[] = await buildAttachments();
 
     if (canal === 'whatsapp') {
       const phone = digits(dest);
       if (!phone) { setSaving(false); alert('Numéro de téléphone requis pour WhatsApp.'); return; }
+      // Fenêtre ouverte tout de suite : après l'attente du contrôle, le navigateur la bloquerait.
+      const fenetre = window.open('', '_blank');
+      const avis = await appelerControle('send-email', {
+        verifier_seulement: true, to: phone, subject: sujet || 'WhatsApp', text: corps, contact_id: cibleId, forcer,
+      });
+      if (avis.erreur) {
+        fenetre?.close();
+        setSaving(false);
+        if (avis.controle) setControle(avis.controle); else alert(`Contrôle impossible : ${avis.erreur}`);
+        return;
+      }
       // Ouverture de WhatsApp (web/app) pré-rempli, puis journalisation du message.
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(corps ?? '')}`, '_blank', 'noopener');
+      const adresse = `https://wa.me/${phone}?text=${encodeURIComponent(corps ?? '')}`;
+      if (fenetre) { fenetre.opener = null; fenetre.location.href = adresse; } else window.open(adresse, '_blank', 'noopener');
       const { error } = await supabase.from('emails').insert({
         destinataires: [dest], sujet: sujet || 'WhatsApp', corps, statut: 'envoye', canal: 'whatsapp',
         direction: 'sortant', expediteur: smtpFrom ?? profile?.email ?? null,
@@ -274,12 +291,14 @@ export default function ComposeMessageModal({
       const sigHtml = includeSig ? buildSignatureHtml(signatureCfg, organisme, profile) : '';
       // Le corps partait en texte nu : les URL restaient inertes chez le destinataire.
       const html = linkifyHtml(corps ?? '') + sigHtml;
-      const { error: fnError } = await supabase.functions.invoke('send-email', {
-        body: { to: destinataires, cc: copies, subject: sujet, html, text: corps, attachments },
+      const avis = await appelerControle('send-email', {
+        to: destinataires, cc: copies, subject: sujet, html, text: corps, attachments, contact_id: cibleId, forcer,
       });
-      if (fnError) {
+      // Arrêté par le contrôleur : rien n'est parti, le message reste ouvert.
+      if (avis.controle) { setSaving(false); setControle(avis.controle); setApercu(true); return; }
+      if (avis.erreur) {
         finalStatut = 'brouillon';
-        alert(`Envoi échoué : ${await functionErrorMessage(fnError, 'vérifiez la configuration SMTP dans Paramètres')}\nLe message a été enregistré en brouillon.`);
+        alert(`Envoi échoué : ${avis.erreur}\nLe message a été enregistré en brouillon.`);
       }
     }
     const row = {
@@ -343,6 +362,7 @@ export default function ComposeMessageModal({
 
   // ── Vérification avant envoi ────────────────────────────────────────────────
   const [apercu, setApercu] = useState(false);
+  const fermerApercu = () => { setApercu(false); setControle(null); };
 
   return (
     <Modal
@@ -382,7 +402,9 @@ export default function ComposeMessageModal({
             <Field label="Numéro WhatsApp" hint="Format international, ex. 262692123456" required>
               <input className="input" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="262692…" />
             </Field>
-            <Field label="Message" required><textarea className="input" rows={6} value={corps} onChange={(e) => setCorps(e.target.value)} /></Field>
+            <Field label="Message" required><textarea className="input" rows={6} value={corps} onChange={(e) => { setCorps(e.target.value); setControle(null); }} /></Field>
+            {controle && <AvisControle controle={controle} />}
+            {controle?.forcable && <Button variant="secondary" onClick={() => void send('envoye', true)} disabled={saving}>Ouvrir WhatsApp quand même</Button>}
             <p className="text-xs text-muted">L'envoi ouvre WhatsApp pré-rempli ; le message est journalisé dans la conversation.</p>
           </>
         ) : (
@@ -490,18 +512,22 @@ export default function ComposeMessageModal({
 
       {/* ── Vérification avant envoi ────────────────────────────────────────── */}
       <Modal
-        open={apercu} onClose={() => setApercu(false)} wide
+        open={apercu} onClose={fermerApercu} wide
         title="Vérification avant envoi"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setApercu(false)}>Modifier</Button>
-            <Button onClick={() => { setApercu(false); void send('envoye'); }} disabled={saving}>
-              <Send className="h-4 w-4" /> Envoyer définitivement
-            </Button>
+            <Button variant="secondary" onClick={fermerApercu} disabled={saving}>Modifier</Button>
+            {(!controle || controle.forcable) && (
+              <Button onClick={() => void send('envoye', controle !== null)} disabled={saving}>
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {saving ? 'Vérification et envoi…' : controle ? 'Envoyer quand même' : 'Envoyer définitivement'}
+              </Button>
+            )}
           </>
         }
       >
         <div className="space-y-3">
+          {controle && <AvisControle controle={controle} />}
           <p className="text-sm text-muted">À : <strong className="text-fg">{dest}</strong></p>
           {copie.trim() && <p className="text-sm text-muted">Copie : <strong className="text-fg">{copie}</strong></p>}
           <p className="text-sm text-muted">Objet : <strong className="text-fg">{sujet || '(sans objet)'}</strong></p>

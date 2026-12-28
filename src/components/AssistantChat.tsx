@@ -16,6 +16,8 @@ import DicteeVocale from '@/components/DicteeVocale';
 import type { EntiteRef } from '@/components/ApercuEntite';
 import { appelAgent, defaireActionIA, etatAnnulation } from '@/lib/agentIA';
 import type { AiAction, AiConversation } from '@/lib/database.types';
+import { lireControle, type Controle } from '@/lib/controleEnvoi';
+import { AvisControle } from './AvisControle';
 
 type Source = { label: string; url: string | null };
 type Etape = { outil: string; label: string };
@@ -179,7 +181,9 @@ export function entiteDeAction(action: AiAction): EntiteRef | null {
 
 type CardProps = {
   action: AiAction;
-  onDecision: (id: string, mode: 'execute' | 'cancel') => Promise<unknown>;
+  onDecision: (id: string, mode: 'execute' | 'cancel', forcer?: boolean) => Promise<unknown>;
+  /** Remarques du contrôleur : l'envoi est arrêté, la proposition reste ouverte. */
+  controle: Controle | undefined;
   selectionnee: boolean;
   onSelection: (id: string, v: boolean) => void;
   modifs: Record<string, string> | undefined;
@@ -192,7 +196,7 @@ type CardProps = {
 };
 
 /** Carte de validation d'une action proposée par l'IA. */
-function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onModif, onVoir, onDefaire, pieces, onPieces }: CardProps) {
+function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onModif, onVoir, onDefaire, pieces, onPieces, controle }: CardProps) {
   const [busy, setBusy] = useState<'execute' | 'cancel' | 'undo' | null>(null);
   const annulation = etatAnnulation(action);
   const defaire = async () => {
@@ -200,9 +204,9 @@ function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onM
     try { await onDefaire(action.id); } finally { setBusy(null); }
   };
   const [edition, setEdition] = useState(false);
-  const decide = async (mode: 'execute' | 'cancel') => {
+  const decide = async (mode: 'execute' | 'cancel', forcer = false) => {
     setBusy(mode);
-    try { await onDecision(action.id, mode); } finally { setBusy(null); }
+    try { await onDecision(action.id, mode, forcer); } finally { setBusy(null); }
   };
   const statutUi: Record<string, { icon: JSX.Element; text: string; cls: string }> = {
     executee: { icon: <CircleCheck className="h-4 w-4" />, text: 'Exécutée', cls: 'text-emerald-600 dark:text-emerald-400' },
@@ -261,11 +265,17 @@ function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onM
           )}
         </div>
       </div>
+      {enAttente && controle && <div className="mt-2"><AvisControle controle={controle} /></div>}
       {enAttente ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => decide('execute')} disabled={busy !== null} className="!px-3 !py-1.5 text-sm">
-            {busy === 'execute' ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />} Valider
+            {busy === 'execute' ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />} {controle ? 'Vérifier et envoyer' : 'Valider'}
           </Button>
+          {controle?.forcable && (
+            <Button variant="secondary" onClick={() => decide('execute', true)} disabled={busy !== null} className="!px-3 !py-1.5 text-sm">
+              Envoyer quand même
+            </Button>
+          )}
           {champs.length > 0 && (
             <Button variant="ghost" onClick={() => setEdition((v) => !v)} disabled={busy !== null} className="!px-3 !py-1.5 text-sm">
               <Pencil className="h-4 w-4" /> {edition ? 'Fermer' : 'Modifier'}
@@ -410,7 +420,8 @@ export default function AssistantChat({
   };
 
   /** `true` si l'action a été exécutée sans erreur. */
-  const decideAction = async (id: string, decision: 'execute' | 'cancel'): Promise<boolean> => {
+  const [controles, setControles] = useState<Record<string, Controle>>({});
+  const decideAction = async (id: string, decision: 'execute' | 'cancel', forcer = false): Promise<boolean> => {
     // Pièces jointes retirées ou ajoutées : seules les clés partent, le serveur
     // les relit avec les droits de l'utilisateur.
     const pj = decision === 'execute' ? pjModifs[id] : undefined;
@@ -419,8 +430,10 @@ export default function AssistantChat({
     try {
       // `origin` : base des liens publics (émargement, évaluation) envoyés par l'agent.
       const { ok, status, data } = await appelAgent({
-        mode: decision, action_id: id, origin: window.location.origin, ...(retouches ? { args: retouches } : {}),
+        mode: decision, action_id: id, origin: window.location.origin, ...(retouches ? { args: retouches } : {}), ...(forcer ? { forcer: true } : {}),
       });
+      const controle = lireControle(data);
+      if (!ok && controle) { setControles((prev) => ({ ...prev, [id]: controle })); return false; }
       setActions((prev) => ({
         ...prev,
         [id]: {
@@ -456,8 +469,8 @@ export default function AssistantChat({
     if (!utiles.length) return;
     void ask(`${PREFIXE_SUIVI} J'ai validé : ${utiles.map((a) => a.description).join(' ; ')}. Enchaîne sur la suite que tu avais annoncée s'il y en a une (par exemple l'email avec le document créé en pièce jointe) ; sinon, confirme en une phrase.`);
   };
-  const deciderEtSuivre = async (id: string, decision: 'execute' | 'cancel') => {
-    const ok = await decideAction(id, decision);
+  const deciderEtSuivre = async (id: string, decision: 'execute' | 'cancel', forcer = false) => {
+    const ok = await decideAction(id, decision, forcer);
     suivreSiFini(ok ? [id] : [], [id]);
   };
 
@@ -489,8 +502,12 @@ export default function AssistantChat({
     } finally { setLotEnCours(false); }
   };
 
-  const modifier = (id: string, cle: string, valeur: string) =>
+  // Message retouché : l'avis du contrôleur ne vaut plus, il faut une nouvelle relecture.
+  const oublierControle = (id: string) => setControles(({ [id]: _, ...reste }) => reste);
+  const modifier = (id: string, cle: string, valeur: string) => {
+    oublierControle(id);
     setModifs((prev) => ({ ...prev, [id]: { ...prev[id], [cle]: valeur } }));
+  };
 
   // Bouton « Stop » : coupe le flux ; l'Edge Function interrompt alors l'appel
   // au modèle et n'enchaîne plus d'outil. Les propositions déjà faites restent.
@@ -696,7 +713,7 @@ export default function AssistantChat({
                   selectionnee={!deselection[id]}
                   onSelection={(aid, v) => setDeselection((prev) => ({ ...prev, [aid]: !v }))}
                   modifs={modifs[id]} onModif={modifier} onVoir={onEntite} onDefaire={defaireAction}
-                  pieces={pjModifs[id]} onPieces={(aid, p) => setPjModifs((prev) => ({ ...prev, [aid]: p }))}
+                  controle={controles[id]} pieces={pjModifs[id]} onPieces={(aid, p) => { oublierControle(aid); setPjModifs((prev) => ({ ...prev, [aid]: p })); }}
                 />
               ))}
               {m.sources && m.sources.length > 0 && (

@@ -53,6 +53,7 @@ export default function ConnexionsEspace({ workspaceId, nomEspace, emailDefaut }
       const { error } = await supabase.functions.invoke('send-email', {
         body: {
           to: email.trim(),
+          modele: true,
           subject: appli ? `Connectez ${appli} à votre Studio IA` : 'Connectez votre messagerie à votre Studio IA',
           text: `Bonjour,\n\nPour que vos agents IA puissent travailler avec ${quoi}, autorisez la connexion en un clic :\n${url}\n\nLe lien est valable 7 jours et réservé à l'espace « ${espace} ». Vos identifiants ne sont jamais transmis à Aissociate, et rien n'est envoyé ni publié sans votre validation.\n\nL'équipe Aissociate`,
           html: `<p>Bonjour,</p><p>Pour que vos agents IA puissent travailler avec ${echapper(quoi)}, autorisez la connexion en un clic :</p>`

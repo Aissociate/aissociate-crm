@@ -6,10 +6,10 @@ import { Button, Field, Modal } from '@/components/ui';
 import { fullName } from '@/lib/utils';
 import { linkifyHtml } from '@/lib/linkify';
 import { journaliserEnvoi } from '@/lib/journalEmail';
-import { functionErrorMessage } from '@/lib/invokeError';
 import { invitationVisio, lireAdresses, personnaliser } from '@/lib/invitationVisio';
 import { buildSignatureHtml, type OrganismeInfo, type SignatureCfg } from '@/lib/signature';
 import type { Contact, SessionParticipant } from '@/lib/database.types';
+import { envoyerControle } from '@/lib/controleEnvoi';
 
 type Destinataire = { email: string; prenom: string | null; contactId: string | null };
 
@@ -72,10 +72,10 @@ export default function EnvoiVisioMail({ session, participants, contacts, onClos
     const signature = buildSignatureHtml(reglages.signature, reglages.organisme, profile);
     for (const d of destinataires) {
       const texte = personnaliser(message.corps, d.prenom);
-      const { error } = await supabase.functions.invoke('send-email', {
-        body: { to: d.email, subject: message.sujet, html: linkifyHtml(texte) + signature, text: texte },
+      const { erreur } = await envoyerControle('send-email', {
+        to: d.email, subject: message.sujet, html: linkifyHtml(texte) + signature, text: texte, contact_id: d.contactId,
       });
-      if (error) { echecs.push(`${d.email} : ${await functionErrorMessage(error, 'envoi impossible')}`); continue; }
+      if (erreur) { echecs.push(`${d.email} : ${erreur}`); continue; }
       envoyes.push(d.email);
       const nonTrace = await journaliserEnvoi({
         destinataire: d.email, sujet: message.sujet, corps: texte,

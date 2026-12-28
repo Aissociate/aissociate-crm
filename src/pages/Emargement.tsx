@@ -237,7 +237,7 @@ export default function Emargement() {
       'Merci,',
       "L'équipe Aissociate",
     ].join('\n');
-    const { error } = await supabase.functions.invoke('send-email', { body: { to: p.email, subject: sujet, html, text: texte } });
+    const { error } = await supabase.functions.invoke('send-email', { body: { to: p.email, subject: sujet, html, text: texte, modele: true } });
     if (error) return functionErrorMessage(error, 'envoi impossible');
     const logErr = await journaliserEnvoi({
       destinataire: p.email, sujet, corps: texte,

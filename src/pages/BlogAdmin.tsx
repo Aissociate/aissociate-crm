@@ -95,7 +95,8 @@ export default function BlogAdmin() {
       if ((res as { error?: string })?.error) throw new Error((res as { error?: string }).error);
       setGenOpen(false); setSubject(''); setPublishGen(false);
       void categories.refresh(); void refresh();
-      alert(`Article généré : ${(res as { article?: { title?: string } })?.article?.title ?? 'OK'}`);
+      const avis = (res as { avertissement?: string })?.avertissement;
+      alert(`Article généré : ${(res as { article?: { title?: string } })?.article?.title ?? 'OK'}${avis ? `\n\n⚠ ${avis}` : ''}`);
     } catch (err) {
       alert(`Génération indisponible : déployez l'Edge Function « generate-article » et configurez la clé OpenRouter (Paramètres › IA). ${err instanceof Error ? err.message : ''}`);
     } finally {

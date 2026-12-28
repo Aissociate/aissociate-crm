@@ -141,7 +141,7 @@ Deno.serve(async (req: Request) => {
             Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`,
           },
           body: JSON.stringify({
-            to: p.email,
+            to: p.email, modele: true,
             subject: `Aissociate — ${nonLues.length} point${nonLues.length > 1 ? "s" : ""} d'attention aujourd'hui`,
             html,
           }),

@@ -184,7 +184,7 @@ export default function Positionnement() {
     ].join('\n');
     try {
       const { error } = await supabase.functions.invoke('send-email', {
-        body: { to: l.destinataire_email, subject: l.libelle, html, text: texte },
+        body: { to: l.destinataire_email, subject: l.libelle, html, text: texte, modele: true },
       });
       if (error) throw error;
       const envoyeLe = new Date().toISOString();

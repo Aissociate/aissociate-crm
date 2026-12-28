@@ -23,7 +23,7 @@ export async function envoyerEmail(to: string, subject: string, html: string): P
   try {
     const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/send-email`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
-      body: JSON.stringify({ to, subject, html }),
+      body: JSON.stringify({ to, subject, html, modele: true }),
     });
     if (!r.ok) console.error("[audit] e-mail non envoyé :", r.status);
     return r.ok;

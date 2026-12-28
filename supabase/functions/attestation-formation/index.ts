@@ -73,7 +73,7 @@ Deno.serve(async (req: Request) => {
       filename: `Attestation de formation - ${nom}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) + ".pdf",
       url: signee.signedUrl,
     }];
-    await appeler("send-email", { to: email, subject: objet, html, text: texte, attachments });
+    await appeler("send-email", { to: email, subject: objet, html, text: texte, attachments, contact_id: p.contact_id, origine: corps.origine === "ia_assistant" ? "ia" : "utilisateur", modele: !corps.objet?.trim() && !corps.message?.trim() });
 
     // Le mail est parti : un échec de rangement est signalé, il n'annule rien.
     const parIa = corps.origine === "ia_assistant";

@@ -5,6 +5,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -333,7 +334,15 @@ Deno.serve(async (req: Request) => {
     }
     if (!imageUrl) imageUrl = FALLBACK_IMAGES[Math.floor(Math.random() * FALLBACK_IMAGES.length)];
 
-    const publish = (body.publish ?? blog.auto_publish) === true;
+    // Publication directe : relue d'abord par le contrôleur. Arrêtée → brouillon.
+    let publish = (body.publish ?? blog.auto_publish) === true;
+    let avertissement: string | undefined;
+    if (publish) {
+      const controle = await controlerEnvoi(sb, {
+        canal: "blog", origine: "ia", sujet: title, texte: `${String(parsed.excerpt || "")}\n\n${String(parsed.content || "")}`, demande: `${subject}${sourceNote}`,
+      });
+      if (!controle.ok) { publish = false; avertissement = `Article gardé en brouillon. ${messageControle(controle)}`; }
+    }
     const { data: article, error } = await sb.from("blog_articles").insert({
       title,
       slug,
@@ -351,7 +360,7 @@ Deno.serve(async (req: Request) => {
     }).select("id, title, slug, published").maybeSingle();
     if (error) return json({ error: error.message }, 500);
 
-    return json({ ok: true, article, subject });
+    return json({ ok: true, article, subject, ...(avertissement ? { avertissement } : {}) });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
   }

@@ -17,6 +17,8 @@
 //   { mode: "chat", message, conversation_id?, contexte? }  → flux SSE
 //   { mode: "execute", action_id, args? }                   → JSON
 //     `args` : textes retouchés par l'utilisateur avant validation.
+//     Un e-mail arrêté par le contrôleur renvoie 422 { controle } et la proposition
+//     reste en attente ; `forcer: true` l'envoie malgré les remarques.
 //   { mode: "undo", action_id }                             → JSON
 //     Défait une action exécutée, d'après le plan rangé à l'exécution
 //     (`resultat.annulation`, voir annulation.ts).
@@ -42,6 +44,7 @@ import { buildTools, chargerDroits, runReadTool, runWriteProposal, type Ctx } fr
 import { appliquerAnnulation, instantane, planAnnulation, type Annulation } from "./annulation.ts";
 import { transcrire } from "../_shared/stt.ts";
 import { journaliserEmail } from "../_shared/journal_email.ts";
+import type { Controle } from "../_shared/controle/controle_envoi.ts";
 import { decrirePiecesJointes, listerPiecesJointes, NOTE_ATTESTATION, piecesPourEnvoi } from "../_shared/agent/pieces_jointes.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 
@@ -71,7 +74,8 @@ function maintenantLocal(): { date: string; heure: string } {
 async function executeAction(
   db: SupabaseClient, authHeader: string, supabaseUrl: string,
   outil: string, a: Record<string, unknown>, origin: string | null = null,
-): Promise<{ ok: true; entite: string; entite_id: string | null; resultat?: unknown } | { ok: false; erreur: string }> {
+  envoi: { demande?: string; forcer?: boolean } = {},
+): Promise<{ ok: true; entite: string; entite_id: string | null; resultat?: unknown } | { ok: false; erreur: string; controle?: Controle }> {
   switch (outil) {
     case "proposer_creation_action": {
       // Rendez-vous en visio : le lien figure dans l'action, et devient la salle du contact.
@@ -120,8 +124,14 @@ async function executeAction(
       const resp = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": authHeader },
-        body: JSON.stringify({ to: String(a.destinataire), subject: String(a.sujet), html, text: corps, attachments }),
+        body: JSON.stringify({ to: String(a.destinataire), subject: String(a.sujet), html, text: corps, attachments,
+          contact_id: a.contact_id ? String(a.contact_id) : null, origine: "ia", demande: envoi.demande, forcer: envoi.forcer === true,
+        }),
       });
+      if (resp.status === 422) {
+        const d = await resp.json().catch(() => ({})) as { error?: string; controle?: Controle };
+        return { ok: false, erreur: d.error ?? "Envoi arrêté par le contrôleur.", controle: d.controle };
+      }
       if (!resp.ok) return { ok: false, erreur: `send-email ${resp.status}: ${(await resp.text()).slice(0, 300)}` };
       // Historiser comme le fait la Messagerie : une ligne `emails` (sinon
       // l'envoi est invisible dans la Messagerie et l'historique de la fiche)
@@ -163,6 +173,14 @@ async function executeAction(
 // ─────────────────────────────────────────────────────────────────────────────
 // Prompt système
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** Dernières demandes de l'utilisateur avant la proposition : ce qu'il a dit lui-même fait foi pour le contrôleur. */
+async function demandeUtilisateur(db: SupabaseClient, conversationId: string | null, avant: string): Promise<string | undefined> {
+  if (!conversationId) return undefined;
+  const { data } = await db.from("ai_messages").select("content").eq("conversation_id", conversationId).eq("role", "user")
+    .lte("created_at", avant).order("created_at", { ascending: false }).limit(5);
+  return (data ?? []).reverse().map((m) => String(m.content)).join("\n---\n") || undefined;
+}
 
 /**
  * Suivi des propositions de la conversation : l'historique ne garde que les
@@ -224,6 +242,7 @@ function buildSystemPrompt(master: string, ctx: Ctx, contexte: { type?: string; 
       "Quand l'utilisateur raconte une situation (appel, rendez-vous, demande d'un client), déduis-en TOUTES les actions utiles dans le CRM (note, mise à jour de fiche, relance, opportunité, devis, dossier, inscription…) et propose-les en une fois, après avoir retrouvé les fiches concernées. Ne propose pas de doublon d'une entité existante.",
       "Si une action dépend d'une fiche qui n'existe pas encore (ex. devis pour un nouveau prospect), propose d'abord sa création et annonce que la suite sera proposée une fois celle-ci validée : n'invente jamais d'identifiant.",
       "Pour toute question sur nos offres (Studio IA, formations, assistance, développement), leurs prix ou un lien du site (inscription au Studio IA, formulaire…), utilise l'outil `site_web` : n'invente jamais un lien ni un prix, et ne cherche pas ces informations dans la base documentaire.",
+      "Lien vers une formation : recopie le champ `page` renvoyé par `catalogue_formations`. Un lien, un prix, une date ou une certification absents des outils ne s'écrivent pas : dis à l'utilisateur ce qui manque. Chaque email est relu par un contrôleur indépendant qui arrête tout élément inventé.",
       "Quand un email annonce un document (« ci-joint », devis, programme, convention, attestation…), retrouve-le avec `lister_pieces_jointes` et joins-le via `pieces_jointes` de `proposer_envoi_email`. Si aucun fichier ne correspond, ne l'annonce pas comme joint et signale-le dans ta réponse.",
       "L'attestation de formation d'un stagiaire s'envoie uniquement avec `proposer_envoi_attestation`, quand son émargement est complet (vérifie avec `fiche_session`). Si elle est bloquée, donne le motif exact et ce qu'il faut faire ; ne contourne jamais ce contrôle.",
       "Pour proposer une visio (invitation, rendez-vous, démonstration, séance à distance), obtiens le lien avec `lien_visio`, écris-le en entier dans le corps de l'email ou la description de l'action, et passe-le dans le paramètre `lien_visio` de la proposition quand l'outil le demande. N'invente jamais un lien de visio.",
@@ -368,8 +387,13 @@ Deno.serve(async (req: Request) => {
       const origin = /^https?:\/\/[^/\s]+$/.test(String(body.origin ?? "")) ? String(body.origin) : null;
       // Valeurs d'avant, relues juste avant d'écrire : de quoi défaire ensuite.
       const avant = await instantane(db, action.outil, action.args ?? {});
-      const res = await executeAction(db, authHeader, SUPABASE_URL, action.outil, action.args ?? {}, origin);
+      const res = await executeAction(db, authHeader, SUPABASE_URL, action.outil, action.args ?? {}, origin, {
+        forcer: body.forcer === true,
+        demande: action.outil === "proposer_envoi_email" ? await demandeUtilisateur(db, action.conversation_id, action.created_at) : undefined,
+      });
       if (!res.ok) {
+        // Arrêtée par le contrôleur : la proposition reste ouverte, à corriger.
+        if ("controle" in res && res.controle) return json({ error: res.erreur, controle: res.controle }, 422);
         await db.from("ai_actions").update({ statut: "erreur", resultat: { erreur: res.erreur } }).eq("id", actionId);
         return json({ error: res.erreur }, 400);
       }

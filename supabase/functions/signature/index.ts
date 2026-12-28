@@ -99,7 +99,7 @@ Deno.serve(async (req: Request) => {
       const r = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE}` },
-        body: JSON.stringify({ to: dem.signataire_email, subject: `Code de signature — ${dem.libelle}`, html }),
+        body: JSON.stringify({ to: dem.signataire_email, subject: `Code de signature — ${dem.libelle}`, html, modele: true }),
       });
       if (!r.ok) return json({ error: "Envoi du code impossible. Vérifiez la configuration SMTP." }, 502);
       return json({ ...etat, code_envoye: true, validite_minutes: CODE_VALIDITE_MIN });

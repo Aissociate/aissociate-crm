@@ -14,6 +14,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { LI_VERSION, readCfg, validAccessToken } from "../_shared/linkedin.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -58,7 +59,7 @@ Deno.serve(async (req) => {
     // ── Article ──
     const { data: a, error: aErr } = await supabase
       .from("blog_articles")
-      .select("id, title, excerpt, slug, image_url, seo_keywords, published, linkedin_shared_at")
+      .select("id, title, excerpt, slug, image_url, seo_keywords, published, linkedin_shared_at, ai_model_used")
       .eq("id", article_id)
       .maybeSingle();
     if (aErr || !a) return json({ ok: false, error: "article introuvable" }, 404);
@@ -81,6 +82,9 @@ Deno.serve(async (req) => {
 
     const commentary = buildCommentary(a);
     if (dry_run) return json({ ok: true, dry_run: true, commentary });
+
+    const controle = await controlerEnvoi(supabase, { canal: "linkedin", origine: a.ai_model_used ? "ia" : "utilisateur", sujet: a.title, texte: commentary });
+    if (!controle.ok) return json({ ok: false, error: messageControle(controle), controle });
 
     const liHeaders = {
       "Authorization": `Bearer ${accessToken}`,

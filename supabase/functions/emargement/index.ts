@@ -126,7 +126,7 @@ Deno.serve(async (req: Request) => {
       const r = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE}` },
-        body: JSON.stringify({ to: participant.email, subject: sujet, html: mail.html, text: mail.texte }),
+        body: JSON.stringify({ to: participant.email, subject: sujet, html: mail.html, text: mail.texte, modele: true }),
       });
       if (!r.ok) return json({ error: "Envoi du code impossible. Vérifiez la configuration SMTP." }, 502);
       await journaliserEmail(sb, {

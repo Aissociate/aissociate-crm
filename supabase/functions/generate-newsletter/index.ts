@@ -9,6 +9,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
+import { controlerAppelant } from "../_shared/envoi_autorise.ts";
+import { type Controle, controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
 
 const SITE_URL = "https://aissociate.re";
 
@@ -274,10 +276,25 @@ async function enqueueAndDrain(
   return { total: list.length, sentNow: nlSent ?? 0, queued: nlPending ?? 0, days: Math.ceil(list.length / dailyLimit) };
 }
 
+/** L'utilisateur du CRM qui appelle, ou null (cron, jeton public). */
+async function utilisateurCrm(sb: SupabaseClient, req: Request): Promise<string | null> {
+  let id: string | null = null;
+  const acces = await controlerAppelant(req.headers.get("Authorization"), {
+    cleService: undefined,
+    utilisateur: async (jeton) => (id = (await sb.auth.getUser(jeton)).data.user?.id ?? null),
+    profil: async (u) => (await sb.from("profiles").select("role, is_admin, actif, approved").eq("id", u).maybeSingle()).data,
+  });
+  return acces.ok ? id : null;
+}
+
+/** Relecture indépendante avant toute mise en file : l'éditorial est écrit par l'IA. */
+const relireEdition = (sb: SupabaseClient, ed: { sujet: string; contenu_html: string }, options: { forcer?: boolean; userId?: string | null } = {}): Promise<Controle> =>
+  controlerEnvoi(sb, { canal: "newsletter", origine: "ia", sujet: ed.sujet, html: ed.contenu_html.replace(/\{\{UNSUBSCRIBE_URL\}\}/g, SITE_URL) }, options);
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   try {
-    const body = await req.json().catch(() => ({})) as { action?: string; newsletterId?: string; api_key?: string; sender_email?: string };
+    const body = await req.json().catch(() => ({})) as { action?: string; newsletterId?: string; forcer?: boolean; api_key?: string; sender_email?: string };
     const action = body.action ?? "generate";
 
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -339,8 +356,11 @@ Deno.serve(async (req: Request) => {
     // — Envoi d'une édition existante —
     if (action === "send") {
       if (!body.newsletterId) return json({ error: "newsletterId requis" }, 400);
-      const { data: ed } = await sb.from("newsletters").select("id").eq("id", body.newsletterId).maybeSingle();
+      const { data: ed } = await sb.from("newsletters").select("id, sujet, contenu_html").eq("id", body.newsletterId).maybeSingle();
       if (!ed) return json({ error: "Édition introuvable" }, 404);
+      const userId = await utilisateurCrm(sb, req);
+      const controle = await relireEdition(sb, ed as { sujet: string; contenu_html: string }, { forcer: body.forcer === true && userId !== null, userId });
+      if (!controle.ok) return json({ error: messageControle(controle), controle }, 422);
       const res = await enqueueAndDrain(sb, body.newsletterId, rgpdOnly, brevo, dailyLimit, SUPABASE_URL);
       if (res.error) return json({ error: res.error }, 400);
       return json({ ok: true, ...res });
@@ -422,7 +442,11 @@ Deno.serve(async (req: Request) => {
 
     const nlId = (ins as { id: string }).id;
     let q: { total?: number; sentNow?: number; queued?: number; days?: number; error?: string } = {};
-    if (auto) q = await enqueueAndDrain(sb, nlId, rgpdOnly, brevo, dailyLimit, SUPABASE_URL);
+    if (auto) {
+      // Arrêtée par le contrôleur : l'édition reste en brouillon, à relire.
+      const controle = await relireEdition(sb, { sujet, contenu_html: html });
+      q = controle.ok ? await enqueueAndDrain(sb, nlId, rgpdOnly, brevo, dailyLimit, SUPABASE_URL) : { error: messageControle(controle) };
+    }
     const statut = auto ? (q.error ? "brouillon" : ((q.queued ?? 0) > 0 ? "en_cours" : "envoye")) : "brouillon";
 
     return json({ ok: true, id: nlId, articles: articles.length, statut, ...q, warning: q.error });

@@ -712,7 +712,7 @@ async function envoyerMail(
   x: ExecMetier, to: string, sujet: string, html: string, texte: string,
   liens: { contact_id?: string | null; dossier_id?: string | null },
 ): Promise<string | null> {
-  const r = await appelFonction(x, "send-email", { to, subject: sujet, html, text: texte });
+  const r = await appelFonction(x, "send-email", { to, subject: sujet, html, text: texte, modele: true });
   if (!r.ok) return r.erreur ?? "Envoi impossible";
   await journaliserEmail(x.db, {
     destinataires: [to], sujet, corps: texte,

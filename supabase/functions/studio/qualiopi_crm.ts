@@ -448,7 +448,7 @@ export async function executerEnvoi(sb: SupabaseClient, wsId: string, a: q.Actio
       if (!data?.signedUrl) throw new Error(`Pièce « ${x.nom} » introuvable dans le CRM : produisez-la à nouveau.`);
       return { filename: x.nom, url: data.signedUrl };
     }));
-    await appelerFonction("send-email", { to: [a.a], subject: a.objet, html: q.corpsHtml(texte, lien?.url ?? null), text: texte, attachments });
+    await appelerFonction("send-email", { to: [a.a], subject: a.objet, html: q.corpsHtml(texte, lien?.url ?? null), text: texte, attachments, contact_id: a.contact_id, origine: "ia" });
     const maintenant = new Date().toISOString();
     if (lien?.evaluationId) {
       await sb.from("evaluation_liens").update({ statut: lien.statut === "envoye" || lien.statut === "relance" ? "relance" : "envoye", sent_at: maintenant }).eq("id", lien.evaluationId);

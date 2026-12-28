@@ -181,7 +181,7 @@ export default function Evaluations() {
     const relance = l.statut !== 'a_envoyer';
     const { texte, html } = messageInvitation(l.type, l.destinataire_nom, urlLien(l.token), relance);
     const { error } = await supabase.functions.invoke('send-email', {
-      body: { to: l.destinataire_email, subject: l.libelle, html, text: texte },
+      body: { to: l.destinataire_email, subject: l.libelle, html, text: texte, modele: true },
     });
     if (error) throw new Error(`Envoi impossible (SMTP non configuré ?). ${error.message}`);
     const envoyeLe = new Date().toISOString();

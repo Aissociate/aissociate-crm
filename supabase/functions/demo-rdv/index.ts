@@ -166,7 +166,7 @@ async function envoyer(sb: SupabaseClient, r: Rdv, type: Message): Promise<boole
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE}` },
       body: JSON.stringify({
-        to: r.email, subject: sujet, html: corps,
+        to: r.email, subject: sujet, html: corps, modele: true,
         // send-email confie l'« url » à nodemailer, qui accepte une URL data: : pas de fichier à stocker.
         attachments: ics ? [{ filename: "demo-studio-ia.ics", url: `data:text/calendar;charset=utf-8;base64,${btoa(String.fromCharCode(...new TextEncoder().encode(ics)))}` }] : [],
       }),

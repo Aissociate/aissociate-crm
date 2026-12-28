@@ -131,7 +131,7 @@ Deno.serve(async (req: Request) => {
         const r = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": `Bearer ${SERVICE}` },
-          body: JSON.stringify({ to: l.destinataire_email, subject: l.libelle, html, text: texte }),
+          body: JSON.stringify({ to: l.destinataire_email, subject: l.libelle, html, text: texte, modele: true }),
         });
         if (!r.ok) throw new Error(`send-email ${r.status}`);
         const envoyeLe = new Date().toISOString();

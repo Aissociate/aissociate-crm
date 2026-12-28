@@ -6,6 +6,7 @@ import { functionErrorMessage } from '@/lib/invokeError';
 import { PageHeader, Button, Modal, Table, Spinner, EmptyState, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/utils';
 import type { Newsletter as NL } from '@/lib/database.types';
+import { envoyerControle } from '@/lib/controleEnvoi';
 
 export default function Newsletter() {
   const { data, loading, refresh } = useCollection<NL>('newsletters', { orderBy: { column: 'created_at', ascending: false } });
@@ -39,8 +40,9 @@ export default function Newsletter() {
     if (!confirm(`Envoyer « ${n.sujet} » à toute la base de contacts ?`)) return;
     setSendingId(n.id);
     try {
-      const { data: res, error } = await supabase.functions.invoke('generate-newsletter', { body: { action: 'send', newsletterId: n.id } });
-      if (error) throw new Error(await functionErrorMessage(error));
+      const { data: res, erreur, arrete } = await envoyerControle('generate-newsletter', { action: 'send', newsletterId: n.id });
+      if (arrete) { alert(erreur); return; }
+      if (erreur) throw new Error(erreur);
       const r = res as { ok?: boolean; total?: number; sentNow?: number; queued?: number; days?: number; error?: string };
       if (r?.error) throw new Error(r.error);
       void refresh();

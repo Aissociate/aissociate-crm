@@ -7,6 +7,8 @@
 //   • écriture → `proposer_*` crée une ligne `ai_actions` (statut 'proposee').
 //     Rien n'est écrit dans la donnée métier tant que l'utilisateur n'a pas
 //     validé la proposition dans le CRM (mode `execute` de `agent`).
+import { pageFormation } from "../controle/faits.ts";
+import { controlerLiensProposition } from "../controle/controle_envoi.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { decrireMetier, definitionsMetier, lireMetier } from "./outils_metier.ts";
 import { lienVisioValide } from "../visio.ts";
@@ -79,7 +81,7 @@ export function buildTools(ctx: Ctx) {
       { statut: { type: "string" } });
   }
   if (on("formations")) {
-    tool("catalogue_formations", "Catalogue des formations proposées (durée, modalité, prix, certification).", {});
+    tool("catalogue_formations", "Catalogue des formations proposées (durée, modalité, prix, certification) et adresse de leur page de présentation sur le site (`page`).", {});
   }
   if (on("agenda")) {
     tool("lister_sessions", "Sessions de formation planifiées (dates, lieu, modalité, formateur).",
@@ -293,8 +295,13 @@ export async function runReadTool(ctx: Ctx, name: string, a: Record<string, unkn
 
     case "catalogue_formations": {
       const { data } = await db.from("formations")
-        .select("id, intitule, reference, duree_heures, modalite, prix, certifiante, code_certification, actif").limit(100);
-      const rows = (data ?? []).map((x) => { const r = { ...x } as Record<string, unknown>; if (!finances) delete r.prix; return r; });
+        .select("id, intitule, reference, duree_heures, modalite, prix, certifiante, code_certification, actif, slug").limit(100);
+      const rows = (data ?? []).map(({ slug, ...x }) => {
+        // Sans adresse fournie, l'IA en inventait une.
+        const r = { ...x, page: x.actif ? pageFormation(slug) : null } as Record<string, unknown>;
+        if (!finances) delete r.prix;
+        return r;
+      });
       return { formations: rows };
     }
 
@@ -510,6 +517,14 @@ export async function runWriteProposal(ctx: Ctx, name: string, a: Record<string,
       return { erreur: `Pièce(s) jointe(s) inconnue(s) : ${rejetees.join(", ")}. Utiliser une clé renvoyée par lister_pieces_jointes.${rejetees.some((c) => c.startsWith("qualiopi:")) ? ` ${NOTE_ATTESTATION}` : ""}` };
     }
     a = { ...a, pieces_jointes: pieces };
+  }
+  // Liens morts ou pages inventées : refusés ici, pour que l'IA corrige avant
+  // même d'afficher la carte. La relecture complète se fait à l'envoi (send-email).
+  if (name === "proposer_envoi_email") {
+    const problemes = await controlerLiensProposition(ctx.db, String(a.sujet ?? ""), String(a.corps ?? ""));
+    if (problemes.length) {
+      return { erreur: `Lien(s) refusé(s) : ${problemes.map((p) => `${p.extrait} (${p.explication})`).join(" ; ")} N'invente aucun lien : prends le champ « page » de catalogue_formations ou un lien de site_web, sinon retire-le et dis-le à l'utilisateur.` };
+    }
   }
   const desc = await buildProposalDescription(ctx, name, a);
   if (typeof desc !== "string") return desc;
