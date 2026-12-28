@@ -38,6 +38,20 @@ export async function controlerAppelant(authorization: string | null, acces: {
   return { ok: true, appelant: "utilisateur" };
 }
 
+/**
+ * Jeton de l'appelant s'il porte le rôle de service ET que l'API en confirme la
+ * signature. Les tâches cron lisent leur clé dans le Vault : elle peut différer,
+ * au caractère près, de celle de l'environnement des fonctions.
+ */
+export async function cleServiceConfirmee(authorization: string | null, signatureValide: (jeton: string) => Promise<boolean>): Promise<string | undefined> {
+  const jeton = /^Bearer\s+(\S+)\s*$/i.exec(authorization ?? "")?.[1];
+  if (!jeton) return undefined;
+  try {
+    const charge = JSON.parse(atob(jeton.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { role?: unknown };
+    return charge.role === "service_role" && await signatureValide(jeton) ? jeton : undefined;
+  } catch { return undefined; }
+}
+
 /** Invitation d'agenda fournie dans la requête (demo-rdv) : ni réseau ni fichier. */
 const INVITATION = /^data:text\/calendar;charset=utf-8;base64,[A-Za-z0-9+/]+={0,2}$/;
 /** Fichier d'un bucket public, ou lien signé d'un bucket privé. */

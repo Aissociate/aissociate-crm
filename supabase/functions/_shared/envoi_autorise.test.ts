@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { controlerAppelant, controlerPieces, type ProfilCrm, urlDuStockage } from "./envoi_autorise.ts";
+import { cleServiceConfirmee, controlerAppelant, controlerPieces, type ProfilCrm, urlDuStockage } from "./envoi_autorise.ts";
 
 const API = "https://api.aissociate.re";
 const SERVICE = "cle.de.service";
@@ -102,5 +102,27 @@ describe("controlerPieces", () => {
     expect(controlerPieces(pieces, { baseApi: API, service: true })).toEqual({ ok: true, pieces: [{ filename: "demo-studio-ia.ics", path: ics }] });
     expect(controlerPieces(pieces, { baseApi: API, service: false }).ok).toBe(false);
     expect(controlerPieces([{ url: ics.replace("calendar", "html") }], { baseApi: API, service: true }).ok).toBe(false);
+  });
+});
+
+describe("cleServiceConfirmee", () => {
+  const jeton = (role: string) => `e30.${btoa(JSON.stringify({ role }))}.sig`;
+
+  it("rend le jeton de service dont la signature est confirmée", async () => {
+    expect(await cleServiceConfirmee(`Bearer ${jeton("service_role")}`, () => Promise.resolve(true))).toBe(jeton("service_role"));
+  });
+
+  it("refuse un jeton de service forgé, ou dont la vérification échoue", async () => {
+    const a = `Bearer ${jeton("service_role")}`;
+    expect(await cleServiceConfirmee(a, () => Promise.resolve(false))).toBeUndefined();
+    expect(await cleServiceConfirmee(a, () => Promise.reject(new Error("réseau")))).toBeUndefined();
+  });
+
+  it("refuse la clé publique et l'absence de jeton, sans interroger l'API", async () => {
+    const verif = vi.fn();
+    for (const a of [null, "", "Bearer illisible", `Bearer ${jeton("anon")}`, `Bearer ${jeton("authenticated")}`]) {
+      expect(await cleServiceConfirmee(a, verif), String(a)).toBeUndefined();
+    }
+    expect(verif).not.toHaveBeenCalled();
   });
 });

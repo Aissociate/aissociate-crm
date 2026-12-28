@@ -2,10 +2,12 @@
 // Lit le paramètre `blog` (prompt maître, thèmes, publication auto, recherche
 // web) + `ai` (clé/modèle OpenRouter), génère un article et l'insère dans
 // `blog_articles`. Appelable manuellement (bouton CRM) ou par cron.
+// Appelants : clé de service (cron), ou utilisateur du CRM actif et approuvé.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
+import { cleServiceConfirmee, controlerAppelant } from "../_shared/envoi_autorise.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -181,8 +183,24 @@ async function generateImageKie(
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   try {
+    const baseApi = Deno.env.get("SUPABASE_URL")!;
+    const cleService = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const sb = createClient(baseApi, cleService);
+    const autorisation = req.headers.get("Authorization");
+    const confirmee = await cleServiceConfirmee(autorisation, async (jeton) => jeton === cleService ||
+      (await fetch(`${baseApi}/rest/v1/parametres?select=cle&limit=1`, { headers: { apikey: jeton, Authorization: `Bearer ${jeton}` } })).ok);
+    const acces = await controlerAppelant(autorisation, {
+      cleService: confirmee ?? cleService,
+      utilisateur: async (jeton) => (await sb.auth.getUser(jeton)).data.user?.id ?? null,
+      profil: async (id) => {
+        const { data, error } = await sb.from("profiles").select("role, is_admin, actif, approved").eq("id", id).maybeSingle();
+        if (error) throw new Error(`Lecture du profil : ${error.message}`);
+        return data;
+      },
+    });
+    if (!acces.ok) return json({ error: acces.statut === 403 ? "Rédaction réservée aux utilisateurs actifs et approuvés du CRM" : acces.erreur }, acces.statut);
+
     const body = await req.json().catch(() => ({}));
-    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     const { data: blogRow } = await sb.from("parametres").select("valeur").eq("cle", "blog").maybeSingle();
     const blog = (blogRow?.valeur ?? {}) as {
