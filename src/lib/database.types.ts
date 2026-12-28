@@ -415,6 +415,12 @@ export type McpJeton = {
   id: string; user_id: string; libelle: string; empreinte: string; prefixe: string;
   created_at: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null;
 };
+/** Fichier confié à l'assistant IA, en attente de rangement (bucket privé « assistant »). */
+export type AiFichier = {
+  id: string; user_id: string; conversation_id: string | null; nom: string; chemin: string; taille: number | null;
+  statut: 'recu' | 'lu' | 'erreur'; analyse: Record<string, unknown> | null; texte: string | null;
+  erreur: string | null; created_at: string;
+};
 export type AiActionStatut = 'proposee' | 'executee' | 'annulee' | 'erreur';
 export type AiAction = {
   id: string; conversation_id: string | null; user_id: string;
@@ -649,6 +655,7 @@ export type Database = {
       ai_conversations: TableShape<AiConversation>;
       ai_messages: TableShape<AiMessage>;
       ai_actions: TableShape<AiAction>;
+      ai_fichiers: TableShape<AiFichier>;
       mcp_jetons: TableShape<McpJeton>;
       parametres: TableShape<Parametre>;
       contact_requests: TableShape<ContactRequest>;

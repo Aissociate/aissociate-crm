@@ -21,9 +21,16 @@
 //     Défait une action exécutée, d'après le plan rangé à l'exécution
 //     (`resultat.annulation`, voir annulation.ts).
 //   { mode: "cancel",  action_id }                          → JSON
-//   { mode: "transcribe", audio (base64), format }          → JSON { texte }
+//   { mode: "transcribe", audio (base64), format, vocal? }  → JSON { texte }
 //     Dictée vocale des instructions : voir _shared/stt.ts (Gemini avec le
-//     vocabulaire du CRM, repli sur gpt-4o-mini-transcribe).
+//     vocabulaire du CRM, repli sur gpt-4o-mini-transcribe). `vocal` : modèle
+//     de transcription rapide du mode vocal.
+//   { mode: "speak", texte }                                → flux audio
+//     Lecture à voix haute d'un passage de réponse : voir _shared/tts.ts.
+//   { mode: "lire_fichier", fichier_id }                    → JSON { analyse }
+//     Lecture d'un fichier déposé, avant rangement : voir _shared/agent/fichiers.ts.
+//   Le mode chat accepte aussi `vocal` (réponse courte, faite pour l'oreille)
+//   et `fichiers` (identifiants des dépôts joints au message).
 //
 // ⚠ En-têtes HTTP sortants : ByteString uniquement (Latin-1). Pas de tiret
 // cadratin ni d'accent dans X-Title & co — sinon le fetch lève
@@ -40,7 +47,9 @@ import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.47.10"
 import { enregistrerVisioContact, executerMetier } from "../_shared/agent/outils_metier.ts";
 import { buildTools, chargerDroits, runReadTool, runWriteProposal, type Ctx } from "../_shared/agent/outils.ts";
 import { appliquerAnnulation, instantane, planAnnulation, type Annulation } from "./annulation.ts";
-import { transcrire } from "../_shared/stt.ts";
+import { MODELE_STT_VOCAL, transcrire } from "../_shared/stt.ts";
+import { synthetiser, TEXTE_TTS_MAX } from "../_shared/tts.ts";
+import { contexteFichiers, executerRangement, lireFichier, OUTIL_RANGEMENT, rattacherFichiers } from "../_shared/agent/fichiers.ts";
 import { journaliserEmail } from "../_shared/journal_email.ts";
 import { decrirePiecesJointes, listerPiecesJointes, NOTE_ATTESTATION, piecesPourEnvoi } from "../_shared/agent/pieces_jointes.ts";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
@@ -154,6 +163,7 @@ async function executeAction(
       if (error) return { ok: false, erreur: error.message };
       return { ok: true, entite: "dossiers", entite_id: String(a.dossier_id) };
     }
+    case OUTIL_RANGEMENT: return await executerRangement(db, a);
     default:
       return (await executerMetier({ db, authHeader, supabaseUrl, origin }, outil, a))
         ?? { ok: false, erreur: `Action inconnue : ${outil}` };
@@ -213,7 +223,7 @@ async function memoireFiche(db: SupabaseClient, userId: string, ficheId: string,
   ].join("\n");
 }
 
-function buildSystemPrompt(master: string, ctx: Ctx, contexte: { type?: string; id?: string; label?: string } | null, suivi = ""): string {
+function buildSystemPrompt(master: string, ctx: Ctx, contexte: { type?: string; id?: string; label?: string } | null, suivi = "", vocal = false): string {
   const parts = [
     master,
     `Date du jour : ${maintenantLocal().date} (heure de La Réunion : ${maintenantLocal().heure}).`,
@@ -236,6 +246,15 @@ function buildSystemPrompt(master: string, ctx: Ctx, contexte: { type?: string; 
     parts.push(`L'utilisateur a ouvert l'assistant depuis la fiche ${contexte.type} « ${contexte.label} » (id: ${contexte.id}). Sauf indication contraire, ses questions portent sur cette fiche : commence par la consulter avec l'outil adapté.`);
   }
   if (suivi) parts.push(suivi);
+  if (vocal) {
+    parts.push([
+      "MODE VOCAL : l'utilisateur te parle et ta réponse sera LUE À VOIX HAUTE.",
+      "Réponds en une à trois phrases courtes et naturelles, l'essentiel d'abord. Aucune liste, aucun titre, aucun identifiant, aucune adresse web ; arrondis les montants et dis les dates en toutes lettres (« jeudi 7 janvier »).",
+      "S'il y a beaucoup d'éléments, donne le nombre et les deux ou trois plus importants, puis propose de détailler.",
+      "Quand tu prépares des actions, dis en une phrase ce que tu proposes et invite à valider à l'écran.",
+      "Le message vient d'une transcription : si un nom semble mal transcrit, cherche les orthographes proches avant de conclure qu'il n'existe pas, et fais confirmer en cas de doute.",
+    ].join("\n"));
+  }
   return parts.join("\n\n");
 }
 
@@ -287,11 +306,33 @@ Deno.serve(async (req: Request) => {
         ...(formations ?? []).map((f) => String(f.intitule ?? "")),
       ];
       const r = await transcrire({
-        apiKey, audio, format, mode: "dictee", modele: ai.model_stt, vocabulaire, titre: "CRM AIssociate Agent",
+        apiKey, audio, format, mode: "dictee", vocabulaire,
+        modele: body.vocal ? (ai.model_stt_vocal || MODELE_STT_VOCAL) : ai.model_stt, titre: "CRM AIssociate Agent",
       });
       if (!r.ok) return json({ error: r.erreur }, 502);
       const texte = r.texte;
       return json({ ok: true, texte });
+    }
+
+    // ── Modes speak (lecture à voix haute) et lire_fichier (dépôt à ranger) ──
+    if (mode === "speak" || mode === "lire_fichier") {
+      const { data: aiRow } = await admin.from("parametres").select("valeur").eq("cle", "ai").maybeSingle();
+      const ai = (aiRow?.valeur ?? {}) as Record<string, string>;
+      const apiKey = (Deno.env.get("OPENROUTER_API_KEY") || ai.openrouter_key || "").trim();
+      if (!apiKey) return json({ error: "Clé OpenRouter absente (Paramètres > IA)" }, 400);
+
+      if (mode === "lire_fichier") {
+        const r = await lireFichier(db, String(body.fichier_id ?? ""), { cle: apiKey, modele: ai.model_vision });
+        return r.ok ? json({ ok: true, analyse: r.analyse }) : json({ error: r.erreur }, 422);
+      }
+      const texte = String(body.texte ?? "").trim();
+      if (!texte) return json({ error: "Texte manquant" }, 400);
+      if (texte.length > TEXTE_TTS_MAX) return json({ error: "Passage trop long à lire." }, 413);
+      const r = await synthetiser({ apiKey, texte, modele: ai.model_tts, voix: ai.voix_tts, signal: req.signal });
+      if (!r.ok) return json({ error: r.erreur }, 502);
+      return new Response(r.reponse.body, {
+        headers: { ...corsHeaders, "Content-Type": r.reponse.headers.get("Content-Type") ?? "audio/mpeg", "Cache-Control": "no-store" },
+      });
     }
 
     // ── Mode pieces_jointes : fichiers joignables (ajout manuel dans la carte d'un email) ──
@@ -389,7 +430,9 @@ Deno.serve(async (req: Request) => {
     }
 
     // ── Mode chat (SSE) ──
-    const question = String(body.message ?? "").trim();
+    const vocal = body.vocal === true;
+    const aDesFichiers = Array.isArray(body.fichiers) && body.fichiers.length > 0;
+    const question = String(body.message ?? "").trim() || (aDesFichiers ? "Range ces fichiers au bon endroit dans le CRM." : "");
     if (!question) return json({ error: "Message manquant" }, 400);
     const contexte = (body.contexte ?? null) as { type?: string; id?: string; label?: string } | null;
 
@@ -430,13 +473,17 @@ Deno.serve(async (req: Request) => {
       .select("role, content").eq("conversation_id", conversationId)
       .order("created_at", { ascending: false }).limit(12);
     const history = (past ?? []).reverse().map((m) => ({ role: m.role, content: String(m.content).slice(0, 4000) }));
-    const [suiviConv, memoire] = await Promise.all([
+    const nomsFichiers = await rattacherFichiers(db, conversationId as string, body.fichiers);
+    const [suiviConv, fichiersConv, memoire] = await Promise.all([
       suiviActions(db, conversationId as string),
+      contexteFichiers(db, conversationId as string),
       contexte?.id ? memoireFiche(db, user.id, contexte.id, conversationId as string) : Promise.resolve(""),
     ]);
-    const suivi = [memoire, suiviConv].filter(Boolean).join("\n\n");
+    const suivi = [memoire, fichiersConv, suiviConv].filter(Boolean).join("\n\n");
 
-    await db.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "user", content: question });
+    await db.from("ai_messages").insert({ conversation_id: conversationId, user_id: user.id, role: "user",
+      content: nomsFichiers.length ? `${question}\n[Fichiers joints : ${nomsFichiers.join(", ")}]` : question,
+    });
 
     const encoder = new TextEncoder();
     // Bouton « Stop » : le navigateur coupe le flux ; on interrompt alors
@@ -450,7 +497,7 @@ Deno.serve(async (req: Request) => {
         };
         const ctx: Ctx = {
           user: { id: user.id }, db, isDirection, finances, droits, authHeader,
-          supabaseUrl: SUPABASE_URL, conversationId, emit, sources: [],
+          supabaseUrl: SUPABASE_URL, conversationId, emit, sources: [], avecFichiers: Boolean(fichiersConv),
         };
         const etapes: { outil: string; label: string }[] = [];
         try {
@@ -458,7 +505,7 @@ Deno.serve(async (req: Request) => {
 
           const tools = buildTools(ctx);
           const messages: Record<string, unknown>[] = [
-            { role: "system", content: buildSystemPrompt(master, ctx, contexte, suivi) },
+            { role: "system", content: buildSystemPrompt(master, ctx, contexte, suivi, vocal) },
             ...history,
             { role: "user", content: question.slice(0, 6000) },
           ];

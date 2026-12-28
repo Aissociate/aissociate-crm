@@ -5,34 +5,11 @@
 // le texte atterrit dans le champ de saisie, l'utilisateur relit avant d'envoyer.
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { pickMime, micSupporte, formatDuree, versWav16k } from '@/lib/audioRecorder';
+import { pickMime, micSupporte, formatDuree } from '@/lib/audioRecorder';
+import { transcrireAudio } from '@/lib/transcription';
 import { Spinner } from '@/components/ui';
 
 const MAX_SECONDES = 120;
-const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agent`;
-
-/** Blob → base64 (par tranches, sans exploser la pile sur les gros fichiers). */
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
-/** « audio/webm;codecs=opus » → « webm » (format attendu par l'endpoint STT). */
-function formatOf(mime: string): string {
-  const m = mime.toLowerCase();
-  if (m.includes('webm')) return 'webm';
-  if (m.includes('ogg')) return 'ogg';
-  if (m.includes('mp4') || m.includes('m4a') || m.includes('aac')) return 'm4a';
-  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
-  if (m.includes('wav')) return 'wav';
-  return 'webm';
-}
 
 type Props = {
   /** Reçoit le texte transcrit (à insérer dans le champ de saisie). */
@@ -62,26 +39,7 @@ export default function DicteeVocale({ onTexte, onErreur, disabled }: Props) {
   const transcrire = async (blob: Blob, mime: string) => {
     setEtat('transcrit');
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const token = sess.session?.access_token;
-      if (!token) throw new Error('Session expirée, reconnectez-vous.');
-      const res = await fetch(FUNCTIONS_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY as string,
-        },
-        body: await (async () => {
-          const wav = await versWav16k(blob);
-          return JSON.stringify(wav
-            ? { mode: 'transcribe', audio: await blobToBase64(wav), format: 'wav' }
-            : { mode: 'transcribe', audio: await blobToBase64(blob), format: formatOf(mime) });
-        })(),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((body as { error?: string } | null)?.error ?? `HTTP ${res.status}`);
-      onTexte(String((body as { texte?: string }).texte ?? '').trim());
+      onTexte(await transcrireAudio(blob, mime));
     } catch (err) {
       onErreur?.(err instanceof Error ? err.message : String(err));
     } finally {

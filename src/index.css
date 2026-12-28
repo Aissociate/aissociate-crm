@@ -269,3 +269,23 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .orbe-ia { animation: none; }
 }
+
+/* ── Mode vocal : cercle qui suit la voix ── */
+.cercle-vocal {
+  --niveau: 0;
+  width: 56px;
+  height: 56px;
+  margin: 6px;
+  border-radius: 9999px;
+  background: var(--orange);
+  box-shadow: 0 0 0 calc(3px + var(--niveau) * 9px) rgb(234 106 30 / 0.25);
+  transition: box-shadow 80ms linear, background-color 200ms;
+}
+.cercle-vocal:focus-visible { outline: 2px solid rgb(var(--fg)); outline-offset: 4px; }
+.cercle-vocal[data-etat='pause'] { background: rgb(var(--muted)); box-shadow: none; }
+.cercle-vocal[data-etat='transcription'],
+.cercle-vocal[data-etat='reflexion'],
+.cercle-vocal[data-etat='reponse'] { animation: orbe-respire 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cercle-vocal { animation: none !important; transition: none; }
+}
