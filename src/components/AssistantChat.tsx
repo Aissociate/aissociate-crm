@@ -273,7 +273,7 @@ function ActionCard({ action, onDecision, selectionnee, onSelection, modifs, onM
           )}
         </div>
       </div>
-      {enAttente && controle && <div className="mt-2"><AvisControle controle={controle} /></div>}
+      {controle && (enAttente || controle.ok) && <div className="mt-2"><AvisControle controle={controle} /></div>}
       {enAttente ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => decide('execute')} disabled={busy !== null} className="!px-3 !py-1.5 text-sm">
@@ -441,7 +441,9 @@ export default function AssistantChat({
         mode: decision, action_id: id, origin: window.location.origin, ...(retouches ? { args: retouches } : {}), ...(forcer ? { forcer: true } : {}),
       });
       const controle = lireControle(data);
-      if (!ok && controle) { setControles((prev) => ({ ...prev, [id]: controle })); return false; }
+      if (controle) setControles((prev) => ({ ...prev, [id]: controle }));
+      if (!ok && controle) return false;
+      if (!controle) oublierControle(id);
       setActions((prev) => ({
         ...prev,
         [id]: {

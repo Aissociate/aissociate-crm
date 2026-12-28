@@ -11,7 +11,7 @@ import nodemailer from "npm:nodemailer@6.9.15";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.47.10";
 import { enTetesCors, reponseJson } from "../_shared/http.ts";
 import { controlerAppelant, controlerPieces } from "../_shared/envoi_autorise.ts";
-import { controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
+import { type Controle, controlerEnvoi, messageControle } from "../_shared/controle/controle_envoi.ts";
 
 const corsHeaders = enTetesCors();
 const json = reponseJson(corsHeaders);
@@ -111,6 +111,7 @@ Deno.serve(async (req: Request) => {
     const jointes = controlerPieces(attachments, { baseApi, service: acces.appelant === "service" });
     if (!jointes.ok) return json({ error: jointes.erreur }, 400);
 
+    let alertes: Controle | undefined;
     if (charge.modele !== true || charge.verifier_seulement) {
       const service = acces.appelant === "service";
       const controle = await controlerEnvoi(sb, {
@@ -123,6 +124,8 @@ Deno.serve(async (req: Request) => {
       }, { forcer: charge.forcer === true && !service, userId });
       if (!controle.ok) return json({ error: messageControle(controle), controle }, 422);
       if (charge.verifier_seulement) return json({ ok: true, controle });
+      // Remarques non bloquantes : le message part, l'écran les affiche.
+      if (controle.problemes.length) alertes = controle;
     }
 
     const cfg = await loadSmtp(sb);
@@ -152,7 +155,7 @@ Deno.serve(async (req: Request) => {
       disableFileAccess: true,
     });
 
-    return json({ ok: true, messageId: info.messageId, sent: toList.length + ccList.length + bccList.length });
+    return json({ ok: true, messageId: info.messageId, sent: toList.length + ccList.length + bccList.length, ...(alertes ? { controle: alertes } : {}) });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
   }

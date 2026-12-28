@@ -10,7 +10,7 @@
 export type Gravite = "bloquant" | "avertissement";
 export type Origine = "ia" | "utilisateur";
 export interface Probleme {
-  type: "lien_mort" | "lien_page_inconnue" | "lien_non_source" | "lien_incertain" | "contredit" | "invente" | "non_verifiable" | "controle_indisponible";
+  type: "lien_mort" | "lien_page_inconnue" | "lien_non_source" | "lien_incertain" | "lien_incoherent" | "contredit" | "invente" | "non_verifiable" | "controle_indisponible";
   gravite: Gravite;
   /** Un humain peut-il passer outre après lecture ? Jamais pour un lien mort ou une page inexistante. */
   forcable: boolean;
@@ -35,9 +35,10 @@ export interface Reseau {
 
 const HOTES_SITE = new Set(["aissociate.re", "www.aissociate.re"]);
 /** Services dont l'adresse suffit : la page demande une connexion ou s'ouvre dans une application. */
-const HOTES_SURS = ["meet.jit.si", "wa.me", "moncompteformation.gouv.fr", "w3.org"];
+const HOTES_SURS = ["meet.jit.si", "wa.me", "w3.org"];
 /** Pages personnelles à jeton et écrans du CRM : fabriquées par le code. */
 const CHEMIN_JETON = /^\/(signature|emargement|espace|demo|positionnement|evaluation)\/[^/]+$|^\/studio(\/.*)?$|^\/(depot-audit|login|dashboard)$/;
+const HOTE_CPF = "moncompteformation.gouv.fr";
 const TLD = "re|fr|com|net|org|eu|io|ai|app|dev|info|biz|yt|mu";
 
 const nettoyer = (u: string) => {
@@ -158,6 +159,14 @@ export async function verifierLiens(textes: (string | null | undefined)[], x: Co
       catch { return { type: "lien_mort", gravite: "bloquant", forcable: false, extrait: url, explication: "Adresse mal formée." }; }
     }
     if ((x.hoteApi && hote === x.hoteApi) || HOTES_SURS.some((h) => estHote(hote, h))) return null;
+    // Fiche Mon Compte Formation : illisible sans connexion, donc intestable. Écrite par
+    // l'IA, elle doit venir mot pour mot de la demande, du CRM ou des notes internes.
+    if (estHote(hote, HOTE_CPF)) {
+      const u = new URL(url);
+      const accueil = u.pathname === "/" && !u.search && !u.hash;
+      if (accueil || x.origine !== "ia" || x.sources === undefined || x.sources.toLowerCase().includes(url.toLowerCase())) return null;
+      return { type: "lien_non_source", gravite: "bloquant", forcable: true, extrait: url, explication: "L'IA a écrit cette adresse Mon Compte Formation, mais elle ne figure ni dans votre demande ni dans le CRM." };
+    }
     const { etat, motif } = await testerLien(url, x.reseau);
     if (etat === "mort") {
       return { type: "lien_mort", gravite: "bloquant", forcable: false, extrait: url, explication: `Lien inutilisable : ${motif}.`, correction: "Retirez ce lien ou remplacez-le par la bonne adresse." };

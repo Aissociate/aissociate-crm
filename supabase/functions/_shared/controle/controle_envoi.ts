@@ -70,19 +70,23 @@ const hote = (u: string | undefined) => { try { return new URL(u ?? "").hostname
 export async function controlerEnvoi(db: SupabaseClient, m: MessageSortant, options: { forcer?: boolean; userId?: string | null } = {}): Promise<Controle> {
   let controle: Controle;
   try {
-    const [pages, faits, { data: ligne }] = await Promise.all([
+    const [pages, faits, { data: ligne }, notesLues] = await Promise.all([
       chargerPages(db),
       chargerFaits(db, { destinataires: m.destinataires ?? [], contactId: m.contactId }),
       db.from("parametres").select("valeur").eq("cle", "ai").maybeSingle(),
+      db.from("parametres").select("valeur").eq("cle", "controle").maybeSingle(),
     ]);
     const ai = (ligne?.valeur ?? {}) as Record<string, unknown>;
+    // Notes de la direction (Paramètres). Jamais dans le code : elles sont confidentielles.
+    const notes = String((notesLues.data?.valeur as { notes?: unknown } | null)?.notes ?? "");
+    if (notesLues.error) console.error("[controle] notes internes illisibles :", notesLues.error.message);
     const texte = m.texte?.trim() || texteDuHtml(m.html ?? "");
     const [liens, contenu] = await Promise.all([
       verifierLiens([m.sujet, m.texte, m.html?.replace(/<img\b[^>]*>/gi, " ")], {
-        pages, origine: m.origine, reseau: reseauDeno, hoteApi: hote(Deno.env.get("SUPABASE_URL")), sources: `${faits}\n${m.demande ?? ""}`,
+        pages, origine: m.origine, reseau: reseauDeno, hoteApi: hote(Deno.env.get("SUPABASE_URL")), sources: `${faits}\n${notes}\n${m.demande ?? ""}`,
       }),
       options.forcer ? Promise.resolve([]) : relire(
-        { sujet: m.sujet, texte, pieces: m.pieces ?? [], demande: m.demande, faits, origine: m.origine },
+        { sujet: m.sujet, texte, pieces: m.pieces ?? [], demande: m.demande, faits, notes, origine: m.origine },
         { apiKey: (Deno.env.get("OPENROUTER_API_KEY") || String(ai.openrouter_key ?? "")).trim(), modele: modeleControle(ai) },
       ),
     ]);

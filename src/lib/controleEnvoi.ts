@@ -15,6 +15,13 @@ export function lireControle(data: unknown): Controle | null {
   return c && Array.isArray(c.problemes) ? c : null;
 }
 
+/** Remarques qui n'ont pas arrêté l'envoi, en texte ; null s'il n'y en a pas. */
+export function alertesControle(data: unknown): string | null {
+  const c = lireControle(data);
+  if (!c?.ok || !c.problemes.length) return null;
+  return `À vérifier, signalé par le contrôleur :\n${c.problemes.map((p) => `• ${p.extrait ? `« ${p.extrait} » : ` : ''}${p.explication}`).join('\n')}`;
+}
+
 export type ReponseEnvoi = { data: unknown; erreur: string | null; controle: Controle | null };
 
 /** Appelle une fonction d'envoi. `controle` n'est rempli que si l'envoi est arrêté. */

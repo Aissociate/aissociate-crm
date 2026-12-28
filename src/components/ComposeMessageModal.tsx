@@ -11,7 +11,7 @@ import { linkifyHtml } from '@/lib/linkify';
 import { basculerMarque } from '@/lib/miseEnFormeTexte';
 import { applyTemplateVars, templatesForCanal, DEFAULT_TEMPLATES, type MessageTemplate, type TemplateVars } from '@/lib/messageTemplates';
 import type { Dossier, Document, Contact, EmailCanal } from '@/lib/database.types';
-import { appelerControle, type Controle } from '@/lib/controleEnvoi';
+import { alertesControle, appelerControle, type Controle } from '@/lib/controleEnvoi';
 import { AvisControle } from './AvisControle';
 
 type SmtpCfg = { host?: string; user?: string; password?: string; from?: string };
@@ -280,6 +280,8 @@ export default function ComposeMessageModal({
       setSaving(false);
       if (error) { alert(error.message); return; }
       await logInteraction('whatsapp', cibleId);
+      const alertes = alertesControle(avis.data);
+      if (alertes) alert(alertes);
       onClose(); onSent?.();
       return;
     }
@@ -287,6 +289,7 @@ export default function ComposeMessageModal({
     const destinataires = dest.split(',').map((d) => d.trim()).filter(Boolean);
     const copies = copie.split(',').map((d) => d.trim()).filter(Boolean);
     let finalStatut = statut;
+    let alertes: string | null = null;
     if (statut === 'envoye') {
       const sigHtml = includeSig ? buildSignatureHtml(signatureCfg, organisme, profile) : '';
       // Le corps partait en texte nu : les URL restaient inertes chez le destinataire.
@@ -296,6 +299,7 @@ export default function ComposeMessageModal({
       });
       // Arrêté par le contrôleur : rien n'est parti, le message reste ouvert.
       if (avis.controle) { setSaving(false); setControle(avis.controle); setApercu(true); return; }
+      alertes = alertesControle(avis.data);
       if (avis.erreur) {
         finalStatut = 'brouillon';
         alert(`Envoi échoué : ${avis.erreur}\nLe message a été enregistré en brouillon.`);
@@ -316,6 +320,7 @@ export default function ComposeMessageModal({
     setSaving(false);
     if (error) { alert(error.message); return; }
     if (finalStatut === 'envoye') await logInteraction('email', cibleId);
+    if (alertes) alert(`Message envoyé.\n\n${alertes}`);
     onClose(); onSent?.();
   };
 

@@ -5,7 +5,7 @@ import type { SignatureCfg } from '@/lib/signature';
 import { DEFAULT_TEMPLATES, type MessageTemplate } from '@/lib/messageTemplates';
 import { JetonsMcpCard } from '@/components/JetonsMcpCard';
 import type {
-  AgeficeCfg, Ai, Blog, BrevoCfg, Chatbot, Imap, LinkedinCfg, MailActionsCfg, MetaAds, NewsletterCfg,
+  AgeficeCfg, Ai, Blog, BrevoCfg, Chatbot, ControleCfg, Imap, LinkedinCfg, MailActionsCfg, MetaAds, NewsletterCfg,
   Organisme, SignataireCfg, Smtp,
 } from './parametres/types';
 import { CarteStatut, CarteLinkedin, CarteMeta } from './parametres/CartesIntegrations';
@@ -13,7 +13,7 @@ import { CarteOrganisme } from './parametres/CarteOrganisme';
 import { CarteSignataires } from './parametres/CarteSignataires';
 import { CarteSmtp, CarteImap, CarteSignature, UserSignaturesCard } from './parametres/CartesMessagerie';
 import { CarteModeles } from './parametres/CarteModeles';
-import { CarteIA, CarteActionsMail, CarteChatbot } from './parametres/CartesIA';
+import { CarteIA, CarteControle, CarteActionsMail, CarteChatbot } from './parametres/CartesIA';
 import { CarteAgefice } from './parametres/CarteAgefice';
 import { CarteBlog } from './parametres/CarteBlog';
 import { CarteBrevo, CarteNewsletter } from './parametres/CartesNewsletter';
@@ -28,6 +28,7 @@ export default function Parametres() {
   const [smtp, setSmtp] = useState<Smtp>({});
   const [imap, setImap] = useState<Imap>({});
   const [ai, setAi] = useState<Ai>({ model: 'anthropic/claude-opus-4.8' });
+  const [controleCfg, setControleCfg] = useState<ControleCfg>({});
   // Actions créées automatiquement à la réception d'un mail (ticket Benjamin).
   const [mailActions, setMailActions] = useState<MailActionsCfg>({ enabled: true, resume_ia: true, max_par_passage: 10 });
   // Informations reprises dans les documents AGEFICE générés depuis un plan.
@@ -47,13 +48,14 @@ export default function Parametres() {
 
   useEffect(() => {
     void (async () => {
-      const { data } = await supabase.from('parametres').select('*').in('cle', ['organisme', 'smtp', 'imap', 'ai', 'mail_actions', 'agefice', 'chatbot', 'blog', 'linkedin', 'meta_ads', 'newsletter', 'email_signature', 'brevo', 'message_templates', 'signataires']);
+      const { data } = await supabase.from('parametres').select('*').in('cle', ['organisme', 'smtp', 'imap', 'ai', 'controle', 'mail_actions', 'agefice', 'chatbot', 'blog', 'linkedin', 'meta_ads', 'newsletter', 'email_signature', 'brevo', 'message_templates', 'signataires']);
       for (const row of data ?? []) {
         if (row.cle === 'organisme') setOrganisme((row.valeur as Organisme) ?? {});
         if (row.cle === 'signataires') setSignataires((row.valeur as { items?: SignataireCfg[] } | null)?.items ?? []);
         if (row.cle === 'smtp') setSmtp((row.valeur as Smtp) ?? {});
         if (row.cle === 'imap') setImap({ port: 993, ...((row.valeur as Imap) ?? {}) });
         if (row.cle === 'ai') setAi((row.valeur as Ai) ?? {});
+        if (row.cle === 'controle') setControleCfg((row.valeur as ControleCfg) ?? {});
         if (row.cle === 'mail_actions') setMailActions({ enabled: true, resume_ia: true, max_par_passage: 10, ...((row.valeur as MailActionsCfg) ?? {}) });
         if (row.cle === 'agefice') setAgefice((row.valeur as AgeficeCfg) ?? {});
         if (row.cle === 'chatbot') setChatbot((row.valeur as Chatbot) ?? {});
@@ -107,6 +109,7 @@ export default function Parametres() {
         <CarteModeles templates={templates} setTemplates={setTemplates} {...s} />
         <CarteImap imap={imap} setImap={setImap} {...s} />
         <CarteIA ai={ai} setAi={setAi} {...s} />
+        <CarteControle controleCfg={controleCfg} setControleCfg={setControleCfg} {...s} />
         <CarteAgefice agefice={agefice} setAgefice={setAgefice} {...s} />
         <CarteActionsMail mailActions={mailActions} setMailActions={setMailActions} ai={ai} setAi={setAi} {...s} />
         <CarteChatbot chatbot={chatbot} setChatbot={setChatbot} {...s} />

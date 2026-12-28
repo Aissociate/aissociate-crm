@@ -1,6 +1,6 @@
-import { Save, Sparkles, ListTodo, Bot } from 'lucide-react';
+import { Save, ShieldCheck, Sparkles, ListTodo, Bot } from 'lucide-react';
 import { Card, Button, Field } from '@/components/ui';
-import { DROIT_LABELS, type Ai, type Chatbot, type MailActionsCfg, type Sauvegarde } from './types';
+import { DROIT_LABELS, type Ai, type Chatbot, type ControleCfg, type MailActionsCfg, type Sauvegarde } from './types';
 
 /** IA — modèles et clé OpenRouter. */
 export function CarteIA({
@@ -59,6 +59,37 @@ export function CarteIA({
           <Save className="h-4 w-4" /> {saving === 'ai' ? 'Enregistrement…' : 'Enregistrer'}
         </Button>
         {savedMsg === 'ai' && <span className="text-sm text-emerald-600">Enregistré ✓</span>}
+      </div>
+    </Card>
+  );
+}
+
+/** Contrôleur des envois : ce qu'il doit savoir de notre fonctionnement. */
+export function CarteControle({
+  controleCfg, setControleCfg, persist, saving, savedMsg,
+}: {
+  controleCfg: ControleCfg;
+  setControleCfg: (v: ControleCfg) => void;
+} & Sauvegarde) {
+  return (
+    <Card className="lg:col-span-2">
+      <div className="mb-4 flex items-center gap-2">
+        <ShieldCheck className="h-5 w-5 text-brand-600" />
+        <h2 className="font-semibold text-fg">Contrôleur des envois : notes internes</h2>
+      </div>
+      <Field label="Ce que le contrôleur doit savoir" hint="Une note par paragraphe. Elles l'emportent sur les données du CRM. Confidentielles : visibles des administrateurs seulement, jamais envoyées à un client.">
+        <textarea className="input" rows={12} maxLength={12000} value={controleCfg.notes ?? ''} onChange={(e) => setControleCfg({ ...controleCfg, notes: e.target.value })}
+          placeholder={"Ex. : Nos sessions du samedi ont lieu dans une autre salle que l'adresse du siège.\nNe jamais citer le nom de tel partenaire."} />
+      </Field>
+      <p className="mt-3 rounded-lg bg-surface-2 p-3 text-xs text-muted">
+        Un lien qui semble ne pas correspondre au message déclenche une alerte sans arrêter l'envoi. Restent bloqués : les liens morts,
+        les pages inexistantes de notre site et les liens inventés par l'IA.
+      </p>
+      <div className="mt-4 flex items-center gap-3">
+        <Button onClick={() => persist('controle', { ...controleCfg })} disabled={saving === 'controle'}>
+          <Save className="h-4 w-4" /> {saving === 'controle' ? 'Enregistrement…' : 'Enregistrer'}
+        </Button>
+        {savedMsg === 'controle' && <span className="text-sm text-emerald-600">Enregistré ✓</span>}
       </div>
     </Card>
   );

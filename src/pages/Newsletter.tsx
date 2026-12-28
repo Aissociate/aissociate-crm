@@ -6,7 +6,7 @@ import { functionErrorMessage } from '@/lib/invokeError';
 import { PageHeader, Button, Modal, Table, Spinner, EmptyState, Badge } from '@/components/ui';
 import { formatDate } from '@/lib/utils';
 import type { Newsletter as NL } from '@/lib/database.types';
-import { envoyerControle } from '@/lib/controleEnvoi';
+import { alertesControle, envoyerControle } from '@/lib/controleEnvoi';
 
 export default function Newsletter() {
   const { data, loading, refresh } = useCollection<NL>('newsletters', { orderBy: { column: 'created_at', ascending: false } });
@@ -46,6 +46,8 @@ export default function Newsletter() {
       const r = res as { ok?: boolean; total?: number; sentNow?: number; queued?: number; days?: number; error?: string };
       if (r?.error) throw new Error(r.error);
       void refresh();
+      const alertes = alertesControle(res);
+      if (alertes) alert(alertes);
       alert((r?.queued ?? 0) > 0
         ? `Envoi lancé : ${r?.sentNow ?? 0} envoyé(s) aujourd'hui, ${r?.queued} en file. Le reste part automatiquement à raison de 300/jour (≈ ${r?.days ?? 1} jour(s)).`
         : `Newsletter envoyée à ${r?.sentNow ?? 0}${r?.total ? ` / ${r.total}` : ''} destinataire(s).`);

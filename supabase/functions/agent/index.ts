@@ -84,7 +84,7 @@ async function executeAction(
   db: SupabaseClient, authHeader: string, supabaseUrl: string,
   outil: string, a: Record<string, unknown>, origin: string | null = null,
   envoi: { demande?: string; forcer?: boolean } = {},
-): Promise<{ ok: true; entite: string; entite_id: string | null; resultat?: unknown } | { ok: false; erreur: string; controle?: Controle }> {
+): Promise<{ ok: true; entite: string; entite_id: string | null; resultat?: unknown; controle?: Controle } | { ok: false; erreur: string; controle?: Controle }> {
   switch (outil) {
     case "proposer_creation_action": {
       // Rendez-vous en visio : le lien figure dans l'action, et devient la salle du contact.
@@ -142,6 +142,7 @@ async function executeAction(
         return { ok: false, erreur: d.error ?? "Envoi arrêté par le contrôleur.", controle: d.controle };
       }
       if (!resp.ok) return { ok: false, erreur: `send-email ${resp.status}: ${(await resp.text()).slice(0, 300)}` };
+      const { controle } = await resp.json().catch(() => ({})) as { controle?: Controle };
       // Historiser comme le fait la Messagerie : une ligne `emails` (sinon
       // l'envoi est invisible dans la Messagerie et l'historique de la fiche)
       // + une action sur la fiche contact si elle est connue.
@@ -161,7 +162,7 @@ async function executeAction(
         });
         if (a.lien_visio) await enregistrerVisioContact(db, a.contact_id, a.lien_visio);
       }
-      return { ok: true, entite: "emails", entite_id: mailId, resultat: { envoye_a: a.destinataire } };
+      return { ok: true, entite: "emails", entite_id: mailId, resultat: { envoye_a: a.destinataire }, controle };
     }
     case "proposer_deplacement_opportunite": {
       const { error } = await db.from("opportunites").update({ stage: String(a.etape), colonne_manuelle: String(a.etape), position: null }).eq("id", String(a.opportunite_id));
@@ -450,7 +451,10 @@ Deno.serve(async (req: Request) => {
         p_action: `ia_${action.outil}`, p_entite: res.entite,
         p_entite_id: res.entite_id, p_details: { description: action.description, args: action.args },
       });
-      return json({ ok: true, statut: "executee", entite: res.entite, entite_id: res.entite_id, resultat });
+      return json({ ok: true, statut: "executee", entite: res.entite, entite_id: res.entite_id, resultat,
+        // À part de `resultat` : l'avis du contrôleur est pour l'utilisateur, pas pour l'IA.
+        ...("controle" in res && res.controle ? { controle: res.controle } : {}),
+      });
     }
 
     // ── Mode chat (SSE) ──

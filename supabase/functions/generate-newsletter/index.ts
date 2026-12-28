@@ -363,7 +363,7 @@ Deno.serve(async (req: Request) => {
       if (!controle.ok) return json({ error: messageControle(controle), controle }, 422);
       const res = await enqueueAndDrain(sb, body.newsletterId, rgpdOnly, brevo, dailyLimit, SUPABASE_URL);
       if (res.error) return json({ error: res.error }, 400);
-      return json({ ok: true, ...res });
+      return json({ ok: true, ...res, ...(controle.problemes.length ? { controle } : {}) });
     }
 
     // — Génération d'une édition —

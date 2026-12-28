@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ContexteLiens, extraireLiens, ipPrivee, type PagesSite, type Reseau, testerLien, verifierLiens, verifierPageSite } from "./liens.ts";
-import { graviteDe, lireVerdict, MODELE_CONTROLE_DEFAUT, modeleControle, relire } from "./verificateur.ts";
+import { graviteDe, lireVerdict, MODELE_CONTROLE_DEFAUT, modeleControle, porteSurUnLien, relire } from "./verificateur.ts";
 import { conclure, texteDuHtml } from "./controle_envoi.ts";
 
 const INVENTE = "https://www.runformation.re/formations/creation-contenus-ia-rs6776";
@@ -81,6 +81,18 @@ describe("verifierLiens", () => {
   });
 });
 
+describe("Mon Compte Formation", () => {
+  const FICHE = "https://www.moncompteformation.gouv.fr/espace-prive/html/#/formation/recherche/123_X-collectif/123_1650";
+  it("lien collé par un membre de l'équipe : jamais arrêté", async () => {
+    expect(await verifierLiens([FICHE], ctx(reseau({}), { origine: "utilisateur" }))).toEqual([]);
+  });
+  it("écrit par l'IA : arrêté sans source, accepté s'il vient des notes ou de la demande", async () => {
+    expect(await verifierLiens([FICHE], ctx(reseau({})))).toMatchObject([{ type: "lien_non_source", forcable: true }]);
+    expect(await verifierLiens([FICHE], ctx(reseau({}), { sources: `Lien individuel : ${FICHE}` }))).toEqual([]);
+    expect(await verifierLiens(["https://www.moncompteformation.gouv.fr"], ctx(reseau({})))).toEqual([]);
+  });
+});
+
 describe("relecture", () => {
   const message = { sujet: "Devis", texte: "Prix : 999 €", pieces: [], faits: "prix 1489", origine: "ia" as const };
   const ia = (contenu: string, status = 200) => {
@@ -91,6 +103,22 @@ describe("relecture", () => {
     const x = ia('Voici {bla} {"problemes":[{"type":"contredit","extrait":"999 €","explication":"Le catalogue dit 1489 €.","correction":"1489 €"}]}');
     expect(await relire(message, x)).toEqual([{ type: "contredit", gravite: "bloquant", forcable: true, extrait: "999 €", explication: "Le catalogue dit 1489 €.", correction: "1489 €" }]);
     expect(x.envois[0]).toContain("prix 1489");
+  });
+  it("un lien incohérent alerte sans arrêter, même si le modèle le dit « contredit »", async () => {
+    const lien = "https://www.moncompteformation.gouv.fr/espace-prive/html/#/formation/recherche/123_X-collectif/123_1650";
+    for (const type of ["lien_incoherent", "contredit", "invente"]) {
+      const c = conclure(await relire(message, ia(JSON.stringify({ problemes: [{ type, extrait: lien, explication: "Autre formule." }] }))));
+      expect(c).toMatchObject({ ok: true, problemes: [{ type: "lien_incoherent", gravite: "avertissement" }] });
+    }
+    // Une erreur de prix reste bloquante, même à côté d'un lien.
+    expect(porteSurUnLien(`La formation individuelle coûte 999 € au lieu du tarif habituel : ${lien}`)).toBe(false);
+  });
+  it("transmet les notes internes, et rien quand il n'y en a pas", async () => {
+    const x = ia('{"problemes":[]}');
+    await relire({ ...message, notes: "Le samedi, autre salle." }, x);
+    await relire({ ...message, notes: " " }, x);
+    expect(x.envois[0]).toContain("Le samedi, autre salle.");
+    expect(x.envois[1]).not.toContain("NOTES INTERNES DE LA DIRECTION");
   });
   it("ne laisse JAMAIS passer quand le contrôle échoue", async () => {
     for (const x of [ia("Tout va bien !"), ia("", 500), { ...ia(""), apiKey: "" }, { ...ia(""), fetch: (async () => { throw new Error("réseau"); }) as typeof fetch }]) {
