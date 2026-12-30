@@ -11,7 +11,7 @@ import { journaliser, verifierChaine, type LigneJournal } from "./journal.ts";
 import * as courriel from "./courriel.ts";
 import * as harnais from "./harnais.ts";
 import * as contrats from "./contrats.ts";
-import { apercuAction, executerAction, modifierAction, titreAction, type ActionLivrable } from "./outils.ts";
+import { apercuAction, executerAction, verifierAction, modifierAction, titreAction, type ActionLivrable } from "./outils.ts";
 import { deciderLivrable as decider, raisonRefus, RAISONS_REFUS } from "./livrables.ts";
 import type { Refus } from "./contexte.ts";
 
@@ -391,6 +391,7 @@ export async function soumettreLivrable(sb: SupabaseClient, wsId: string, acteur
 /** Décision du propriétaire (livrables.ts) : seul appel d'executerAction de tout le Studio. */
 export function deciderLivrable(sb: SupabaseClient, wsId: string, decideur: { acteur: string; proprietaire: boolean }, body: Record<string, unknown>) {
   return decider(sb, wsId, decideur, body, {
+    verifier: (action) => verifierAction(sb, wsId, action as ActionLivrable),
     executer: (action, livrableId) => executerAction(sb, wsId, action as ActionLivrable, livrableId),
     journaliser: (e) => journaliser(sb, { wsId, ...e }),
   });
@@ -415,6 +416,9 @@ export async function modifierLivrable(sb: SupabaseClient, wsId: string, acteur:
   if (l.action) {
     const action = modifierAction(l.action as ActionLivrable, champs);
     if ("erreur" in action) return { erreur: action.erreur, statut: 400 };
+    // Adresses d'images saisies à la main : un format refusé se signale ici, pas à la validation.
+    const defaut = action.type === "reseaux_publier" && action.medias?.length ? await verifierAction(sb, wsId, { ...action, visuels: [] }) : null;
+    if (defaut) return { erreur: defaut, statut: 400 };
     Object.assign(maj, { action, titre: titreAction(action), contenu: apercuAction(action), resultat: null });
   } else {
     // Document HTML : renettoyé à chaque enregistrement (édition WYSIWYG ou agent).

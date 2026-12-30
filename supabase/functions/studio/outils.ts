@@ -19,6 +19,7 @@ import * as agendas from "./agendas.ts";
 import { adressesValides } from "./agenda.ts";
 import * as bureau from "./bureau.ts";
 import * as zernio from "./zernio.ts";
+import { preparerMedias } from "./images_reseaux.ts";
 import * as veille from "./veille.ts";
 import * as recherche from "./recherche.ts";
 import type { Usage } from "./flux.ts";
@@ -31,7 +32,7 @@ import { colonneSensibleAbsente, detecterSensible, type Sensible } from "./sensi
 import * as fichiersBruts from "./fichiers.ts";
 import type { PieceStockee } from "./fichiers.ts";
 import * as tableur from "./tableur.ts";
-import { completerReferences, dureeLien, marqueurMedia, separerMedias } from "./pouvoirs.ts";
+import { completerReferences, marqueurMedia, separerMedias } from "./pouvoirs.ts";
 import * as routineChat from "./routine_outil.ts";
 import type { ActionRoutine } from "./routine_outil.ts";
 import * as mcpClient from "./mcp_client.ts";
@@ -1014,6 +1015,7 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
     const r = await deciderLivrable(ctx.sb, ctx.wsId, { acteur: `autonome:${ctx.agentId}`, proprietaire: false, regle: verdict.cle },
       { id: livrableId, statut: "valide", commentaire: `Action autonome : ${regle.label}` },
       {
+        verifier: (a) => verifierAction(ctx.sb, ctx.wsId, a as ActionLivrable),
         executer: (a, id) => executerAction(ctx.sb, ctx.wsId, a as ActionLivrable, id),
         journaliser: (e) => journaliser(ctx.sb, { wsId: ctx.wsId, ...e }),
       });
@@ -1458,6 +1460,9 @@ export async function outilsEspace(ctx: Ctx): Promise<Outils> {
             type: "reseaux_publier", texte, medias, programme, comptes: choisis.map((c) => ({ id: c!.id, reseau: c!.reseau, nom: c!.nom })),
             ...(visuels.length ? { visuels } : {}),
           };
+          // Image refusée par un réseau et impossible à convertir : dit ici, pas après la validation.
+          const controle = await preparerMedias(ctx.sb, ctx.wsId, action, { controle: true });
+          if ("erreur" in controle && !controle.attendre) return { resultat: controle.erreur, libelle: "Publication non préparée" };
           return await proposer(titreAction(action), apercuAction(action), action, `La publication sur ${action.comptes.map(libelleCompte).join(", ")}`);
         }
         if (nom.startsWith("reseaux_")) {
@@ -1663,6 +1668,13 @@ async function prenomAgent(sb: SupabaseClient, wsId: string, livrableId?: string
   } catch { return null; }
 }
 
+/** Défaut qui ferait échouer l'action à coup sûr, cherché avant d'enregistrer la validation (null = rien à signaler). */
+export async function verifierAction(sb: SupabaseClient, wsId: string, action: ActionLivrable): Promise<string | null> {
+  if (action.type !== "reseaux_publier") return null;
+  const r = await preparerMedias(sb, wsId, action, { controle: true });
+  return "erreur" in r ? r.erreur : null;
+}
+
 export async function executerAction(sb: SupabaseClient, wsId: string, action: ActionLivrable, livrableId?: string): Promise<{ ok: true; lien: string | null; id: string } | { ok: false; erreur: string }> {
   try {
     if (action.type === "routine_activer") {
@@ -1738,17 +1750,10 @@ export async function executerAction(sb: SupabaseClient, wsId: string, action: A
       catch (e) { return { ok: false, erreur: bureau.messageErreur(e) }; }
     }
     if (action.type === "reseaux_publier") {
-      // Visuels du Studio : lien signé, valable jusqu'à la publication (programmée) et un peu après.
-      const liens: string[] = [];
-      for (const v of action.visuels ?? []) {
-        const { data: m } = await sb.from("studio_medias").select("statut, chemin").eq("id", v.id).eq("workspace_id", wsId).maybeSingle();
-        if (!m || m.statut === "echec" || (m.statut === "pret" && !m.chemin)) return { ok: false, erreur: "Le visuel de cette publication a échoué ou a été supprimé : demandez-en un nouveau." };
-        if (m.statut !== "pret" || !m.chemin) return { ok: false, erreur: "Le visuel est encore en cours de création : validez à nouveau dans une minute." };
-        const { data: signe } = await sb.storage.from("studio-medias").createSignedUrl(String(m.chemin), dureeLien(action.programme));
-        if (!signe?.signedUrl) return { ok: false, erreur: "Lien du visuel impossible à préparer." };
-        liens.push(signe.signedUrl);
-      }
-      const r = await zernio.publier(wsId, { comptes: action.comptes.map((c) => c.id), texte: action.texte, medias: [...(action.medias ?? []), ...liens], programme: action.programme ?? null });
+      // Liens signés des visuels du Studio, et images au format accepté par les réseaux visés.
+      const pret = await preparerMedias(sb, wsId, action);
+      if ("erreur" in pret) return { ok: false, erreur: pret.erreur };
+      const r = await zernio.publier(wsId, { comptes: action.comptes.map((c) => c.id), texte: action.texte, medias: pret.medias, programme: action.programme ?? null });
       if (r.echecs.length) return { ok: false, erreur: `Publiée en partie (id ${r.id}) — ${r.echecs.join(" ; ")}` };
       return { ok: true, id: r.id, lien: r.lien };
     }

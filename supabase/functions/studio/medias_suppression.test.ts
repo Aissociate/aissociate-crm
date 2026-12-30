@@ -23,7 +23,7 @@ describe("suppression d'un visuel", () => {
     const ligne = { id: "m1", type: "image", statut: "pret", chemin: "w1/m1.png", prompt: "affiche", mime: "image/png", erreur: null, created_at: new Date().toISOString() };
     const f = faux(ligne);
     expect(await supprimerMedia(f.sb, "w1", "m1")).toEqual({ ok: true, prompt: "affiche", type: "image" });
-    expect(f.effaces).toEqual(["w1/m1.png"]);
+    expect(f.effaces).toEqual(["w1/m1.png", "w1/publication/m1.jpg"]);
     expect(f.maj).toEqual([{ chemin: null, dossier_id: null, erreur: SUPPRIME }]);
     expect(ligne.statut).toBe("pret");
   });

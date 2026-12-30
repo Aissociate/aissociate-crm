@@ -33,7 +33,11 @@ export async function accordDansLaConversation(
   const r = await deciderLivrable(sb, wsId, { acteur, proprietaire: true }, {
     id: choix.valider.id, statut: "valide", commentaire: `Accord donné dans la conversation : « ${message.slice(0, 200)} »`,
   });
-  if ("erreur" in r) return null;
+  if ("erreur" in r) {
+    return r.statut === 422
+      ? `[${NOTE} : le propriétaire donne son accord pour ${citer(choix.valider)}, mais rien n'a été validé ni envoyé : ${r.erreur} Explique-le simplement et propose de corriger.]`
+      : null;
+  }
   if (r.erreur_action) {
     return `[${NOTE} : par ce message, le propriétaire a validé ${citer(choix.valider)}, mais l'exécution a échoué : ${r.erreur_action}. Explique-le simplement ; il peut la relancer depuis « Tous les livrables ». Ne refais pas la proposition.]`;
   }
