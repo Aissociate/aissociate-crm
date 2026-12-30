@@ -6,9 +6,12 @@ import { Button, Field, Modal } from '@/components/ui';
 import { fullName } from '@/lib/utils';
 import { genererLienVisio, lienVisioValide } from '@/lib/visio';
 import {
-  FAMILLES, MOTIFS, STATUTS, TYPE_LABELS, bornes, enReunion, estPersonnel, estRdvClient, jourPlus, versChamp,
+  FAMILLES, MOTIFS, STATUTS, TYPE_LABELS, bornes, enReunion, estPersonnel, estRdvClient, jourPlus, versChamp, vraiConflit,
 } from '@/lib/agenda';
 import type { AgendaCanal, AgendaEvenement, AgendaMotif, AgendaStatut, AgendaType, Contact, Profile } from '@/lib/database.types';
+
+/** « AAAA-MM-JJTHH:MM » une heure plus tard. */
+const uneHeureApres = (debut: string) => new Date(new Date(`${debut}:00Z`).getTime() + 3600_000).toISOString().slice(0, 16);
 
 type Form = {
   type: AgendaType; titre: string; debut: string; fin: string; journee: boolean;
@@ -17,11 +20,16 @@ type Form = {
   statut: AgendaStatut; motif: AgendaMotif | ''; motif_detail: string; notes: string;
 };
 
-function formInitial(e: AgendaEvenement | null, jour: string, moi: string): Form {
+/** Ce que l'on sait déjà d'un nouvel événement : type choisi, créneau et colonne cliqués. */
+export type DefautEvenement = { type?: AgendaType; heure?: string; profil?: string };
+
+function formInitial(e: AgendaEvenement | null, jour: string, moi: string, defaut: DefautEvenement = {}): Form {
   if (!e) {
+    const debut = `${jour}T${defaut.heure ?? '09:00'}`;
     return {
-      type: 'decouverte', titre: '', debut: `${jour}T09:00`, fin: `${jour}T10:00`, journee: false,
-      profile_id: moi, participants: [], contact_id: '', canal: '', lieu: '', lien_visio: '',
+      type: defaut.type ?? 'decouverte', titre: '', debut, fin: uneHeureApres(debut),
+      journee: defaut.type === 'absence' && !defaut.heure,
+      profile_id: defaut.profil ?? moi, participants: [], contact_id: '', canal: '', lieu: '', lien_visio: '',
       statut: 'valide', motif: '', motif_detail: '', notes: '',
     };
   }
@@ -37,9 +45,10 @@ function formInitial(e: AgendaEvenement | null, jour: string, moi: string): Form
 }
 
 /** Création, modification et issue d'un rendez-vous, d'une réunion ou d'une absence. */
-export default function EvenementAgenda({ initial, reporter = false, jour, moi, isManager, profils, contacts, onClose, onSaved }: {
+export default function EvenementAgenda({ initial, defaut, reporter = false, jour, moi, isManager, profils, contacts, onClose, onSaved }: {
   /** Événement à modifier ; null = création le `jour` (AAAA-MM-JJ). */
   initial: AgendaEvenement | null;
+  defaut?: DefautEvenement;
   /** Ouvre la fiche prête pour un report : il reste à choisir la nouvelle date. */
   reporter?: boolean;
   jour: string;
@@ -51,7 +60,7 @@ export default function EvenementAgenda({ initial, reporter = false, jour, moi, 
   onSaved: () => void;
 }) {
   const [f, setF] = useState<Form>(() => ({
-    ...formInitial(initial, jour, moi), ...(reporter ? { statut: 'non_realise', motif: 'reporte' } as const : {}),
+    ...formInitial(initial, jour, moi, defaut), ...(reporter ? { statut: 'non_realise', motif: 'reporte' } as const : {}),
   }));
   const [occupe, setOccupe] = useState(false);
   const set = (v: Partial<Form>) => setF((p) => ({ ...p, ...v }));
@@ -66,11 +75,12 @@ export default function EvenementAgenda({ initial, reporter = false, jour, moi, 
 
   /** Vrai s'il n'y a pas de chevauchement, ou si l'utilisateur l'accepte. */
   const conflitsAcceptes = async (b: { debut: string; fin: string }) => {
-    const { data, error } = await supabase.rpc('agenda_conflits', {
+    const { data: tous, error } = await supabase.rpc('agenda_conflits', {
       p_profils: [f.profile_id, ...(perso ? [] : f.participants)], p_debut: b.debut, p_fin: b.fin, p_sauf: initial?.id ?? null,
     });
     if (error) return confirm(`Disponibilités non vérifiées (${error.message}). Enregistrer quand même ?`);
-    if (!data?.length) return true;
+    const data = (tous ?? []).filter((c) => vraiConflit(c, b.debut, b.fin));
+    if (!data.length) return true;
     const liste = data.slice(0, 5).map((c) => `• ${format(enReunion(c.debut), 'dd/MM HH:mm')} ${c.titre}${c.statut === 'envisage' ? ' (envisagé)' : ''}`);
     return confirm(`Ce créneau est déjà occupé :\n${liste.join('\n')}\n\nEnregistrer quand même ?`);
   };
@@ -124,8 +134,7 @@ export default function EvenementAgenda({ initial, reporter = false, jour, moi, 
   /** La fin suit le début quand elle passerait avant lui (une heure plus tard). */
   const changerDebut = (debut: string) => {
     if (!debut || f.fin > debut) { set({ debut }); return; }
-    const uneHeure = new Date(new Date(`${debut}:00Z`).getTime() + 3600_000).toISOString().slice(0, 16);
-    set({ debut, fin: uneHeure });
+    set({ debut, fin: uneHeureApres(debut) });
   };
   const changerCanal = (canal: AgendaCanal | '') => set({
     canal, ...(canal === 'visio' && !f.lien_visio ? { lien_visio: genererLienVisio(f.titre || TYPE_LABELS[f.type]) } : {}),

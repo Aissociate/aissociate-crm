@@ -8,7 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { PageHeader, Button, Modal, Field, Spinner, EmptyState, Badge } from '@/components/ui';
 import { FileUpload, FileLink } from '@/components/FileUpload';
 import { fullName, formatDate } from '@/lib/utils';
-import type { Formateur, FormateurDocument, SessionFormation } from '@/lib/database.types';
+import type { Formateur, FormateurDocument, Profile, SessionFormation } from '@/lib/database.types';
 
 const DOC_CATS: Record<string, string> = {
   cv: 'CV', diplome: 'Diplôme', contrat: 'Contrat', habilitation: 'Habilitation', autre: 'Autre',
@@ -18,6 +18,8 @@ export default function Formateurs() {
   const { isManager, session } = useAuth();
   const formateurs = useCollection<Formateur>('formateurs', { orderBy: { column: 'nom' } });
   const sessions = useCollection<SessionFormation>('sessions_formation', { orderBy: { column: 'date_debut' } });
+
+  const profils = useCollection<Profile>('profiles', { orderBy: { column: 'nom' } });
 
   const [selected, setSelected] = useState<string | null>(null);
   const [docs, setDocs] = useState<FormateurDocument[]>([]);
@@ -47,7 +49,7 @@ export default function Formateurs() {
       ? await supabase.from('formateurs').update(payload).eq('id', form.id)
       : await supabase.from('formateurs').insert(payload);
     setSaving(false);
-    if (error) { alert(error.message); return; }
+    if (error) { alert(/formateurs_profile_unique/.test(error.message) ? 'Ce compte est déjà relié à un autre formateur.' : error.message); return; }
     setOpen(false);
     void formateurs.refresh();
   };
@@ -206,6 +208,12 @@ export default function Formateurs() {
           <Field label="Statut"><select className="input" value={form.statut ?? 'actif'} onChange={(e) => set('statut', e.target.value)}>
             <option value="actif">Actif</option><option value="inactif">Inactif</option>
           </select></Field>
+          <Field label="Compte CRM" hint="Ses sessions apparaissent alors dans sa colonne du calendrier.">
+            <select className="input" value={form.profile_id ?? ''} onChange={(e) => set('profile_id', e.target.value || null)}>
+              <option value="">— Aucun (intervenant externe) —</option>
+              {profils.data.filter((p) => (p.actif && p.approved) || p.id === form.profile_id).map((p) => <option key={p.id} value={p.id}>{fullName(p.prenom, p.nom)}</option>)}
+            </select>
+          </Field>
           <div className="col-span-2"><Field label="Notes"><textarea className="input" rows={2} value={form.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></Field></div>
         </div>
       </Modal>
