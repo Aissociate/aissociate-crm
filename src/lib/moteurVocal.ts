@@ -11,9 +11,9 @@ import { micSupporte, pickMime } from './audioRecorder';
 import { entetesAgent, transcrireAudio, URL_AGENT } from './transcription';
 import { decouperPourVoix, DetecteurParole, volume } from './voix';
 
-export type EtatVocal = 'arret' | 'ecoute' | 'parole' | 'transcription' | 'reflexion' | 'reponse' | 'pause';
+export type EtatVocal = 'arret' | 'connexion' | 'ecoute' | 'parole' | 'transcription' | 'reflexion' | 'reponse' | 'pause';
 
-type Rappels = {
+export type RappelsVocaux = {
   onEtat: (e: EtatVocal) => void;
   /** Volume du micro ou de la voix (0 à 1), environ 20 fois par seconde. */
   onNiveau: (n: number) => void;
@@ -22,16 +22,27 @@ type Rappels = {
   onErreur: (message: string | null) => void;
   /** L'utilisateur coupe l'assistant pendant qu'il cherche. */
   onInterrompre: () => void;
+  /** Paroles entendues, au fil de l'eau (mode direct). */
+  onTranscription?: (texte: string) => void;
 };
+
+/** Commun au mode classique (ci-dessous) et au direct (moteurDuplex.ts). */
+export interface Moteur {
+  demarrer(): Promise<void>;
+  arreter(): void;
+  toucher(): void;
+  definirOccupe(v: boolean): void;
+  definirMuet(v: boolean): void;
+  direSiDisponible(texte: string): void;
+}
 
 const TIC_MS = 50;
 const PAUSE_AUTO_MS = 45_000;
 const PHRASE_MAX_MS = 110_000;
 
-export class MoteurVocal {
+export class MoteurVocal implements Moteur {
   private etat: EtatVocal = 'arret';
   private flux: MediaStream | null = null;
-  private ctx: AudioContext | null = null;
   private analyseur: AnalyserNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private sortie: AudioBufferSourceNode | null = null;
@@ -50,13 +61,12 @@ export class MoteurVocal {
   // Pendant que l'assistant parle, l'écho du haut-parleur impose d'être plus exigeant.
   private interruption = new DetecteurParole({ plancher: 0.045, facteur: 5, debutMs: 300 });
 
-  constructor(private r: Rappels) {}
+  constructor(private r: RappelsVocaux, private ctx: AudioContext | null) {}
 
   /** À appeler depuis un clic : les navigateurs l'exigent pour le son. */
   async demarrer(): Promise<void> {
     if (!micSupporte()) { this.r.onErreur('Micro non disponible dans ce navigateur.'); return; }
-    this.ctx ??= new AudioContext();
-    void this.ctx.resume();
+    void this.ctx?.resume();
     document.addEventListener('visibilitychange', this.surVisibilite);
     await this.ecouter();
   }
@@ -65,7 +75,6 @@ export class MoteurVocal {
     this.nouveauTour();
     this.fermerMicro();
     document.removeEventListener('visibilitychange', this.surVisibilite);
-    void this.ctx?.close();
     this.ctx = null;
     this.changer('arret');
   }

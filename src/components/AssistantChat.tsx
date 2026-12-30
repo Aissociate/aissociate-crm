@@ -528,7 +528,7 @@ export default function AssistantChat({
   const depot = useFichiersAssistant(profile?.id);
   const choixFichiers = useRef<HTMLInputElement>(null);
   const [survol, setSurvol] = useState(false);
-  const vocal = useModeVocal({ repondre: (texte) => ask(texte, true), interrompre: arreter, occupe: loading });
+  const vocal = useModeVocal({ repondre: (texte) => ask(texte, true), interrompre: arreter, occupe: loading, fiche: contexte });
 
   /** Envoie la demande ; renvoie la réponse, ou null si elle n'a pas abouti. */
   const ask = async (question: string, vocalDemande = false): Promise<string | null> => {
@@ -815,7 +815,7 @@ export default function AssistantChat({
       {panneauSaisie}
 
       <PanneauVocal
-        etat={vocal.etat} etape={liveSteps.at(-1)?.label} phrase={vocal.phrase} erreur={vocal.erreur}
+        etat={vocal.etat} direct={vocal.direct} etape={liveSteps.at(-1)?.label} phrase={vocal.phrase} erreur={vocal.erreur}
         muet={vocal.muet} enAttente={enAttente.length} cercle={vocal.cercle}
         onToucher={vocal.toucher} onMuet={vocal.basculerMuet} onFermer={vocal.fermer}
       />

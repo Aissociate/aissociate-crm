@@ -67,3 +67,21 @@ Paramètres › IA : modèle d'écoute, modèle de voix et nom de voix. Champ vi
 - [Classement des voix, Artificial Analysis](https://artificialanalysis.ai/text-to-speech/leaderboard/provider-voice)
 - [Comparatif de transcription, Techsy](https://techsy.io/en/blog/best-speech-to-text-apis)
 - [OpenRouter : synthèse vocale](https://openrouter.ai/docs/guides/overview/multimodal/tts) et [transcription](https://openrouter.ai/docs/guides/overview/multimodal/stt)
+
+## Complément du 30/12/2026 : la conversation en direct (duplex)
+
+`gemini-4-hydrogen` a été demandé pour la voix. Sa fiche indique « Live API : not supported » : il comprend le son mais ne répond qu'en texte. Il devient donc le cerveau, et un modèle vocal parle à sa place.
+
+| Rôle | Modèle | Prix public |
+|---|---|---|
+| Voix, écoute et parole simultanées | `gemini-live-duplex-1` (clé Google) | 0,09 $/min |
+| Voix, autre choix | `gemini-live-1` (clé Google) | environ 0,005 $/min écoutée + 0,018 $/min parlée |
+| Réflexion et outils du CRM | `google/gemini-4-hydrogen` (OpenRouter) | 1,50 $ / 7,50 $ par million de jetons |
+| Secours, ou aucune clé Gemini | duo Voxtral ci-dessus | voir plus haut |
+
+- **Français** : Google décrit `gemini-live-duplex-1` comme « optimisé pour l'anglais », sans citer le français. `gemini-live-1` annonce plus de 70 langues. À départager à l'oreille ; le modèle se change dans Paramètres › IA.
+- **Données** : au palier gratuit, Google réutilise les échanges pour améliorer ses produits ; pas au palier payant. La clé doit donc être rattachée à un compte facturé.
+- **Clé** : secret `GEMINI_API_KEY` des fonctions (prioritaire) ou Paramètres › IA. Le navigateur ne reçoit qu'un jeton de 30 min limité à la conversation.
+- **Limite** : ce modèle n'accepte pas de texte en cours de route. La suite d'une action validée s'affiche, elle n'est pas lue.
+
+Sources (consultées le 30/12/2026) : aistudio.google.com/docs/models/gemini-4-hydrogen, /docs/models/gemini-live-duplex-1, /docs/live-api/live-interactions, /docs/live-api/duplex, /docs/pricing ; catalogue openrouter.ai/api/v1/models.

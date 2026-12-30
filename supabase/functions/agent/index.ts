@@ -29,6 +29,8 @@
 //     de transcription rapide du mode vocal.
 //   { mode: "speak", texte }                                → flux audio
 //     Lecture à voix haute d'un passage de réponse : voir _shared/tts.ts.
+//   { mode: "live", fiche? }                                → JSON { session }
+//     Conversation vocale en direct (Gemini Live) : voir _shared/live.ts.
 //   { mode: "lire_fichier", fichier_id }                    → JSON { analyse }
 //     Lecture d'un fichier déposé, avant rangement : voir _shared/agent/fichiers.ts.
 //   Le mode chat accepte aussi `vocal` (réponse courte, faite pour l'oreille)
@@ -51,6 +53,7 @@ import { buildTools, chargerDroits, runReadTool, runWriteProposal, type Ctx } fr
 import { appliquerAnnulation, instantane, planAnnulation, type Annulation } from "./annulation.ts";
 import { MODELE_STT_VOCAL, transcrire } from "../_shared/stt.ts";
 import { synthetiser, TEXTE_TTS_MAX } from "../_shared/tts.ts";
+import { creerSessionLive, MODELE_CERVEAU_VOCAL, parolesExactes } from "../_shared/live.ts";
 import { contexteFichiers, executerRangement, lireFichier, OUTIL_RANGEMENT, rattacherFichiers } from "../_shared/agent/fichiers.ts";
 import { journaliserEmail } from "../_shared/journal_email.ts";
 import type { Controle } from "../_shared/controle/controle_envoi.ts";
@@ -190,7 +193,7 @@ async function demandeUtilisateur(db: SupabaseClient, conversationId: string | n
   if (!conversationId) return undefined;
   const { data } = await db.from("ai_messages").select("content").eq("conversation_id", conversationId).eq("role", "user")
     .lte("created_at", avant).order("created_at", { ascending: false }).limit(5);
-  return (data ?? []).reverse().map((m) => String(m.content)).join("\n---\n") || undefined;
+  return (data ?? []).reverse().map((m) => parolesExactes(String(m.content))).join("\n---\n") || undefined;
 }
 
 /**
@@ -273,6 +276,7 @@ function buildSystemPrompt(master: string, ctx: Ctx, contexte: { type?: string; 
       "S'il y a beaucoup d'éléments, donne le nombre et les deux ou trois plus importants, puis propose de détailler.",
       "Quand tu prépares des actions, dis en une phrase ce que tu proposes et invite à valider à l'écran.",
       "Le message vient d'une transcription : si un nom semble mal transcrit, cherche les orthographes proches avant de conclure qu'il n'existe pas, et fais confirmer en cas de doute.",
+      "Si le message se termine par « [Paroles transcrites : … ] », ce sont les mots entendus : ils priment sur la reformulation qui précède.",
     ].join("\n"));
   }
   return parts.join("\n\n");
@@ -332,6 +336,16 @@ Deno.serve(async (req: Request) => {
       if (!r.ok) return json({ error: r.erreur }, 502);
       const texte = r.texte;
       return json({ ok: true, texte });
+    }
+
+    // ── Mode live : ouvre une conversation en direct, sans livrer la clé au navigateur ──
+    if (mode === "live") {
+      const { data: aiRow } = await admin.from("parametres").select("valeur").eq("cle", "ai").maybeSingle();
+      const ai = (aiRow?.valeur ?? {}) as Record<string, string>;
+      const cle = (Deno.env.get("GEMINI_API_KEY") || ai.gemini_key || "").trim();
+      if (!cle) return json({ error: "Clé Gemini absente (Paramètres > IA)", configure: false }, 400);
+      const r = await creerSessionLive({ cle, modele: ai.model_live, voix: ai.voix_live, fiche: body.fiche ? String(body.fiche) : null });
+      return r.ok ? json({ session: r.session }) : json({ error: r.erreur }, 502);
     }
 
     // ── Modes speak (lecture à voix haute) et lire_fichier (dépôt à ranger) ──
@@ -473,7 +487,9 @@ Deno.serve(async (req: Request) => {
     const apiKey = (Deno.env.get("OPENROUTER_API_KEY") || ai.openrouter_key || "").trim();
     // Le tool calling exige un modèle fiable sur ce point : réglage dédié
     // `model_agent`, distinct du modèle de rédaction (articles/newsletters).
-    const model = ai.model_agent || "anthropic/claude-sonnet-4.5";
+    // À la voix, un modèle plus vif : au-delà d'une vingtaine de secondes, la
+    // voix en direct meuble le silence.
+    const model = vocal ? (ai.model_vocal || MODELE_CERVEAU_VOCAL) : (ai.model_agent || "anthropic/claude-sonnet-4.5");
     if (!apiKey) return json({ error: "Clé OpenRouter absente (Paramètres > IA)" }, 400);
 
     const master = isDirection
@@ -547,7 +563,7 @@ Deno.serve(async (req: Request) => {
                 "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json",
                 "HTTP-Referer": "https://aissociate.crm", "X-Title": "CRM AIssociate Agent",
               },
-              body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.2 }),
+              body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.2, ...(vocal ? { reasoning: { effort: "low" } } : {}) }),
             });
             if (!resp.ok) {
               const detail = (await resp.text()).slice(0, 300);
