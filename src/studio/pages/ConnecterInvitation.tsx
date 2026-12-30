@@ -35,7 +35,7 @@ export default function ConnecterInvitation() {
             <p className="mt-2 text-sm text-neutral-500">
               {p.get('missing_permissions')
                 ? `Certains accès n'ont pas été accordés (${p.get('missing_permissions')}). Rouvrez le lien reçu pour reconnecter le compte en cochant tout.`
-                : 'Merci ! Vous pouvez fermer cette page. Rien ne sera envoyé ni publié sans validation.'}
+                : 'Merci ! Vous pouvez fermer cette page. Rien ne sera envoyé ni publié sans la validation du propriétaire de l\'espace, sauf les actions qu\'il a choisi de rendre autonomes.'}
             </p>
           </>
         ) : (
@@ -51,7 +51,8 @@ export default function ConnecterInvitation() {
                 </h1>
                 <p className="mt-2 text-sm text-neutral-500">
                   Vous allez être redirigé vers une page sécurisée pour autoriser l'accès. Les agents IA prépareront ensuite
-                  leur travail dans cet outil ; rien n'est envoyé ni publié sans validation.
+                  leur travail dans cet outil ; rien n'est envoyé ni publié sans la validation du propriétaire de l'espace,
+                  sauf les actions qu'il a choisi de rendre autonomes.
                 </p>
                 <Bouton className="mt-6 w-full py-2.5" onClick={() => { window.location.href = inv.lien; }}>Continuer vers la connexion sécurisée</Bouton>
                 <p className="mt-4 flex items-center justify-center gap-1 text-xs text-neutral-400">

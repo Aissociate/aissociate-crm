@@ -123,7 +123,7 @@ export default function PageLivrables() {
   return (
     <div>
       <Titre sous={proprietaire
-        ? 'Vos agents préparent, vous décidez : rien n\'est envoyé ni publié sans votre validation.'
+        ? `Vos agents préparent, vous décidez : rien n'est envoyé ni publié sans votre validation${me.workspace.autonomie_active ? ', sauf les actions que vous avez rendues autonomes' : ''}.`
         : 'Les livrables que vous soumettez sont validés par le propriétaire de l\'espace.'}>Livrables</Titre>
 
       <BarreDossiers dossiers={dossiers.dossiers} filtre={filtreDossier} onFiltre={setFiltreDossier} gerer={gerer}

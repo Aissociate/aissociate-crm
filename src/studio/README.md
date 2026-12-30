@@ -271,7 +271,7 @@ Chaque réponse texte d'un agent, ainsi que chaque contenu gardé, propose deux 
   proposition en attente de la conversation (`estAccordOral`, strict : message court, mots d'accord seulement, un
   verbe d'action ; question, négation ou précision = pas d'accord). Plusieurs propositions : l'agent demande
   laquelle, « valide L-xxxxxxxx » la désigne. Activé par défaut une fois la migration appliquée, désactivable.
-- Non fait : les textes du site public et les CGV disent encore « rien sans votre accord » sans réserve.
+- Textes du site public, de Sam et des écrans adaptés le 14/12/2026 (`docs/mode-autonome-textes-propositions.md`). Non fait : les CGV en vigueur (article 11.2) imposent encore une supervision humaine avant tout envoi ; projet de clause 11.7 dans ce document, à faire relire.
 
 ## Nouveautés (`nouveautes.ts`, `pages/Nouveautes.tsx`)
 - **Règle : toute évolution du Studio visible par le client ajoute une entrée en tête de `NOUVEAUTES`, dans le même

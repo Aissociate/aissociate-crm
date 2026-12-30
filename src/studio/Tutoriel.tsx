@@ -15,7 +15,7 @@ export const ETAPES_TUTORIEL: EtapeTuto[] = [
   {
     cible: '/studio',
     titre: 'Vous gardez la main',
-    texte: "« Aujourd'hui » rassemble ce qui attend votre accord : vous validez, modifiez ou refusez. Rien n'est envoyé ni publié sans vous. La pastille indique le nombre de décisions en attente.",
+    texte: "« Aujourd'hui » rassemble ce qui attend votre accord : vous validez, modifiez ou refusez. Par défaut, rien n'est envoyé ni publié sans vous. La pastille indique le nombre de décisions en attente.",
   },
   {
     cible: 'mission',
