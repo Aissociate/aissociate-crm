@@ -34,13 +34,25 @@ export function CarteIA({
         <Field label="Modèle de transcription vocale" hint="Dictée et conversations enregistrées — défaut : google/gemini-3.8-flash (avec le vocabulaire du CRM, ~0,0015 $/min). Un id « whisper » ou « transcribe » utilise la transcription brute. Repli automatique sur openai/gpt-4o-mini-transcribe.">
           <input className="input" value={ai.model_stt ?? ''} onChange={(e) => setAi({ ...ai, model_stt: e.target.value })} placeholder="google/gemini-3.8-flash" />
         </Field>
-        <Field label="Mode vocal : modèle d'écoute" hint="Transcrit vos phrases en conversation — défaut : mistralai/voxtral-small-transcribe-3-1 (~0,004 $/min)">
+        <Field label="Voix en direct : clé API Gemini" hint="Active la conversation en duplex (parler et écouter en même temps). Clé Google AI Studio avec facturation : au palier gratuit, Google réutilise les échanges. Lue uniquement côté serveur. Vide = mode vocal classique.">
+          <input className="input" type="password" value={ai.gemini_key ?? ''} onChange={(e) => setAi({ ...ai, gemini_key: e.target.value })} autoComplete="new-password" />
+        </Field>
+        <Field label="Voix en direct : modèle vocal" hint="Défaut : gemini-live-duplex-1 (0,09 $/min, optimisé pour l'anglais). Si le français déçoit : gemini-live-1 (plus de 70 langues, environ 0,02 $/min).">
+          <input className="input" value={ai.model_live ?? ''} onChange={(e) => setAi({ ...ai, model_live: e.target.value })} placeholder="gemini-live-duplex-1" />
+        </Field>
+        <Field label="Voix en direct : voix" hint="Nom d'une voix Google — vide = voix par défaut du modèle.">
+          <input className="input" value={ai.voix_live ?? ''} onChange={(e) => setAi({ ...ai, voix_live: e.target.value })} />
+        </Field>
+        <Field label="Mode vocal : modèle de réflexion" hint="Interroge le CRM et prépare les actions pendant une conversation orale, via OpenRouter — défaut : google/gemini-4-hydrogen">
+          <input className="input" value={ai.model_vocal ?? ''} onChange={(e) => setAi({ ...ai, model_vocal: e.target.value })} placeholder="google/gemini-4-hydrogen" />
+        </Field>
+        <Field label="Mode vocal classique : modèle d'écoute" hint="Transcrit vos phrases en conversation — défaut : mistralai/voxtral-small-transcribe-3-1 (~0,004 $/min)">
           <input className="input" value={ai.model_stt_vocal ?? ''} onChange={(e) => setAi({ ...ai, model_stt_vocal: e.target.value })} placeholder="mistralai/voxtral-small-transcribe-3-1" />
         </Field>
-        <Field label="Mode vocal : modèle de voix" hint="Lit les réponses — défaut : mistralai/voxtral-mini-tts-3-1 (~0,013 $ pour 1 000 caractères). Repli : elevenlabs/eleven-v4-turbo, puis la voix du navigateur.">
+        <Field label="Mode vocal classique : modèle de voix" hint="Lit les réponses — défaut : mistralai/voxtral-mini-tts-3-1 (~0,013 $ pour 1 000 caractères). Repli : elevenlabs/eleven-v4-turbo, puis la voix du navigateur.">
           <input className="input" value={ai.model_tts ?? ''} onChange={(e) => setAi({ ...ai, model_tts: e.target.value })} placeholder="mistralai/voxtral-mini-tts-3-1" />
         </Field>
-        <Field label="Mode vocal : voix" hint="Nom de voix propre au modèle choisi — vide = voix française par défaut. Voxtral : fr_marie_neutral, fr_marie_happy…">
+        <Field label="Mode vocal classique : voix" hint="Nom de voix propre au modèle choisi — vide = voix française par défaut. Voxtral : fr_marie_neutral, fr_marie_happy…">
           <input className="input" value={ai.voix_tts ?? ''} onChange={(e) => setAi({ ...ai, voix_tts: e.target.value })} placeholder="fr_marie_neutral" />
         </Field>
         <div className="lg:col-span-2">
