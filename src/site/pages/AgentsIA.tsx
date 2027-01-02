@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase';
 import { APPLICATIONS_UN_CLIC, logoConnecteur } from '@/lib/tarifConnecteurs';
 import { BADGE_DECOUVERTE_JOURS, BADGES_DECOUVERTE, bulletin, COMPTEURS, CONTRATS, INTEGRATION_HT, INTERRUPTEURS, normaliser, PROSPECTION, type ContratId } from '../../../supabase/functions/studio/contrats';
 import SamDemo from '../components/SamDemo';
+import BureauVirtuel from '../components/BureauVirtuel';
 import ChoixCreneauDemo from '../components/ChoixCreneauDemo';
 import { appelDemo, ErreurDemo, libelleCreneau } from '@/lib/demoRdv';
 
@@ -300,8 +301,21 @@ export default function AgentsIA() {
           </div>
         </section>
 
-        {/* ── 2 bis. Démo en direct : Sam, notre propre agent commercial ── */}
-        <section id="sam" className="bg-neutral-950 py-20 text-white">
+        {/* ── 2 bis. Bureau virtuel : l'équipe traite une demande sous les yeux du visiteur ── */}
+        <section id="bureau" className="bg-neutral-950 py-20 text-white">
+          <div className="mx-auto max-w-6xl px-4 sm:px-8">
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.16em] text-orange-400">Dans les coulisses</p>
+            <h2 className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">Une demande. Regardez l'équipe se la répartir.</h2>
+            <p className="mt-4 max-w-2xl text-neutral-300">
+              Écrivez ce que vous confieriez à votre équipe. Léa prend la commande, rédige le brief et passe la main
+              aux bons spécialistes ; ils se relaient, se réunissent, et vous rendent un travail prêt à valider.
+            </p>
+            <div className="mt-8"><BureauVirtuel lienEssai={LIEN_ESSAI} /></div>
+          </div>
+        </section>
+
+        {/* ── 2 ter. Démo en direct : Sam, notre propre agent commercial ── */}
+        <section id="sam" className="border-t border-white/10 bg-neutral-950 py-20 text-white">
           <div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-8 lg:grid-cols-[1fr_1.05fr] lg:items-center">
             <div>
               <p className="text-sm font-semibold uppercase tracking-wider text-orange-400">Démo en direct</p>
